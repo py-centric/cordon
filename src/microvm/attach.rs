@@ -18,7 +18,7 @@ fn cordon_executable() -> String {
 /// Rewrites a compiled Gate 1-3 [`SandboxLaunchPlan`] so its Bubblewrap tail runs the Gate 3.5
 /// supervisor (`cordon vm supervise`) instead of the workload, binds only the device nodes and
 /// images the VMM needs, re-attaches the `cordon_<slug>_microvm` AppArmor profile, and records
-/// the compiled [`MicroVmExecutionPlan`].
+/// the compiled [`crate::domain::MicroVmExecutionPlan`].
 ///
 /// The display plan is compiled for tap slot 0; the supervisor picks a free slot at launch (or
 /// boots the guest without a NIC when the netns/tap pool is unavailable, preserving fail-closed).

@@ -14,6 +14,7 @@ use super::{
     VmSubcommand,
 };
 
+/// Top-level CLI subcommands supported by `cordon`.
 #[derive(Debug, Subcommand)]
 pub enum Commands {
     /// Compile and execute (or dry-run) any command or `Cordonfile` inside the 5-gate Cordon sandbox.
