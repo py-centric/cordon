@@ -161,7 +161,7 @@ impl CordonError {
 
     /// Maps a domain error into an HTTP status code and RFC 7807 problem details structure.
     ///
-    /// The `detail` field carries only the stable message from [`Self::stable_client_detail`];
+    /// The `detail` field carries only the stable message from `Self::stable_client_detail`;
     /// the full error (including host paths and OS errors) is logged server-side.
     pub fn to_problem_details(&self, instance: &str, trace_id: &str) -> Rfc7807ProblemDetails {
         let (status, title) = match self {

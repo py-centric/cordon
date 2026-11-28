@@ -2,7 +2,7 @@
 //!
 //! Pure, deterministic compiler: it never spawns a VMM and links no hypervisor library. It emits
 //! the VMM argv / Firecracker API sequence and the guest command envelope, and rewrites a Gate 1-3
-//! [`SandboxLaunchPlan`] so the VMM itself runs confined by netns, AppArmor, and Bubblewrap.
+//! [`crate::domain::SandboxLaunchPlan`] so the VMM itself runs confined by netns, AppArmor, and Bubblewrap.
 //! See `docs/design/microvm-isolation.md`.
 
 mod attach;

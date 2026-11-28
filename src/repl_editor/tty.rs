@@ -26,12 +26,19 @@ impl Drop for RawModeGuard {
 
 /// Bundled rendering and completion context for [`read_interactive_tty_line`].
 pub struct LineEditorRenderConfig<'a> {
+    /// Formatted prompt string including ANSI styling if enabled.
     pub prompt_display: &'a str,
+    /// Visible character width of the prompt for cursor column math.
     pub prompt_visible_chars: usize,
+    /// Command history store used for navigation and autosuggestions.
     pub history: &'a HistoryStore,
+    /// Whether to apply syntax highlighting to the active input line.
     pub enable_syntax_highlight: bool,
+    /// Whether to display fish-style ghost autosuggestion suffixes.
     pub enable_fish_autosuggest: bool,
+    /// Set of recognized command names for syntax validation.
     pub valid_commands: &'a BTreeSet<String>,
+    /// Candidate tokens offered during tab completion.
     pub completion_candidates: &'a [String],
 }
 
