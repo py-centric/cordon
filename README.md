@@ -204,6 +204,13 @@ Built-ins: `dark`, `light`, `high-contrast`, `monochrome`, `terminal`, `nord`, `
 
 ---
 
+### 4.4.1 Enforced cgroup v2 Resource Quotas
+
+Live launches apply memory, CPU and PID limits through `systemd-run --scope`:
+`MemoryMax` (plus `MemorySwapMax=0`), `CPUQuota`, and `TasksMax`. `/tmp`, `/var/tmp` and `/dev/shm` are sized with Bubblewrap `--size`. Profiles define defaults, and Cordonfiles/TOML may override `memory_limit_mb`, `cpu_quota_percent`, and `pids_max`.
+
+Quotas fail closed when `systemd-run` is unavailable. Set `CORDON_ALLOW_UNENFORCED_QUOTAS=1` only on a deliberately degraded host. Use `CORDON_REQUIRE_APPARMOR=1` to additionally refuse launches without an enforce-mode AppArmor profile.
+
 ### 4.5 Optional Gate 3.5: KVM MicroVM Isolation (preview)
 
 For workloads where a host-kernel exploit is in scope (binary detonation, fuzzing, untrusted root), Cordon can run the workload under a dedicated guest kernel. The VMM itself runs **inside** Gates 1-3, so guest traffic still passes through the L7 policy and PCAP gates, and live-workspace guests inherit the read-only `.git` protection. Two engines are planned: QEMU `-M microvm` (live workspace over virtio-fs) and Firecracker (sealed block images, snapshot restore).
@@ -262,6 +269,7 @@ cordon completions bash --output ~/.local/share/bash-completion/completions/cord
 - [`plugins/`](plugins): Tmux-style Cordon plugin manifests ([`plugins/cordon-fish/plugin.toml`](plugins/cordon-fish/plugin.toml), [`plugins/cordon-hud/plugin.toml`](plugins/cordon-hud/plugin.toml)).
 - [`packaging/`](packaging) & [`scripts/package-dist.sh`](scripts/package-dist.sh): Validated `.deb`, tarball, `systemd`, `completions/` (`cordon.bash`, `_cordon`, `cordon.fish`), and host lifecycle pipeline. RPM, AppImage, and Flatpak definitions remain experimental.
 - [`deploy/`](deploy): Production host deployment scripts (`deploy/bin/agent-sandbox`, `deploy/bin/agent-shell`, `deploy/net/setup-sandbox-net.sh`, `deploy/apparmor/usr.local.bin.agent-shell`, `deploy/tests/verify_sandbox_tv.sh`). The L7 enforcement plane runs `cordon l7-proxy` headless under `systemd` (`cordon-l7.service`) writing `0640` JSONL audit events to `/var/log/cordon/audit.jsonl`.
+- [`gpui_client/`](gpui_client): Native GPUI desktop sandbox workbench with CRUD, quota editing, MicroVM planning, launch-plan inspection, Doctor and audit monitoring.
 - [`flutter_client/`](flutter_client): Multi-platform Flutter companion UI (`Mobile < 600px`, `Tablet 600-840px`, `Desktop > 840px`) with Material 3 Tri-Theme and ARB localization.
 - `docs/newsletter/post-your-ai-agent-runs-as-you.php` (internal (not published) staging artifact for the PyCentric web site): Public-safe web newsletter (problem framing, protection outcomes, exposure self-check). Contains no implementation details; keep it that way.
 
@@ -294,6 +302,20 @@ If `AGPL-3.0-only` is blocked by your procurement or distribution policy (for ex
 
 ---
 
+## 7.1 Native GPUI Sandbox Workbench (`gpui_client/`)
+
+The optional GPUI desktop client provides full sandbox CRUD, resource quota editing, MicroVM planning fields, launch-plan inspection, host Doctor reports, and audit monitoring against the local control plane:
+
+```bash
+# Terminal 1
+cordon serve --host 127.0.0.1 --port 8095
+
+# Terminal 2
+CORDON_API_URL=http://127.0.0.1:8095 task gui:run
+```
+
+The workbench is a separate crate (`gpui_client/`) so the headless engine and TUI remain independent. It stores nothing locally; all CRUD state lives in the control plane's `sandboxes.json` (`$CORDON_STATE_DIR`, `$XDG_DATA_HOME/cordon`, or `~/.local/share/cordon`). MicroVM definitions can be created and compiled, but live MicroVM launch remains the documented compile-only preview.
+
 ## 8. HTTP Control Plane API (`axum` on `:8095`)
 
 | Method | Path | Description |
@@ -309,6 +331,10 @@ If `AGPL-3.0-only` is blocked by your procurement or distribution policy (for ex
 | `GET` | `/api/v1/apparmor/{profile}` | Render AppArmor 4.0 MAC policy for `{profile}` |
 | `GET` | `/api/v1/network/{profile}` | Render `ip netns` and `iptables` commands for `{profile}` |
 | `GET` | `/api/v1/events?limit=50` | Retrieve recent structured audit telemetry events |
+| `GET`/`POST` | `/api/v1/sandboxes` | List or create persisted sandbox definitions |
+| `GET`/`PUT`/`DELETE` | `/api/v1/sandboxes/{id}` | Read, update, or delete a sandbox definition |
+| `POST` | `/api/v1/sandboxes/{id}/compile` | Compile the stored definition into a 5-gate launch plan |
+| `GET` | `/api/v1/sandboxes/{id}/events` | Retrieve sandbox-scoped audit events |
 | `POST` | `/api/v1/compile` | Compile deterministic 5-gate `SandboxLaunchPlan` (`Trace-ID` & validated `Idempotency-Key` supported) |
 | `POST` | `/api/v1/compile-config` | Compile deterministic 5-gate `SandboxLaunchPlan` directly from a `Cordonfile`, TOML, or JSON config |
 | `POST` | `/api/v1/evaluate-l7` | Simulate L7 URL/method/payload policy & secret scan (`Trace-ID` & validated `Idempotency-Key` supported) |

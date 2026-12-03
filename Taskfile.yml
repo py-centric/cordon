@@ -300,6 +300,16 @@ tasks:
       - task: deploy:preflight
       - task: deploy:canary
 
+  gui:check:
+    desc: 'Compile-check the native GPUI sandbox workbench'
+    cmds:
+      - cd gpui_client && cargo check --offline
+
+  gui:run:
+    desc: 'Run the native GPUI sandbox workbench against the local control plane'
+    cmds:
+      - cd gpui_client && cargo run --offline
+
   ci:
     desc: 'Full deterministic ADR-L0-DX-07 CI pipeline'
     cmds:
