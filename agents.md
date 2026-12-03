@@ -2,7 +2,7 @@
 
 **Repository**: `pycentric-cordon` (Cordon Linux Execution Sandbox & L3-L7 Network Telemetry Engine)
 **License**: `AGPL-3.0-only` (Open Core) / `LICENSE-PYCENTRIC.md` (Distribution)
-**Primary Stack**: Rust (`edition = "2024"`, `rust-version = "1.89"`, `axum`, `tokio`, `clap`, `ratatui`, `crossterm`) + Flutter Companion UI (`flutter_client/`, Dart `^3.7.0`, Material 3)
+**Primary Stack**: Rust (`edition = "2024"`, `rust-version = "1.89"`, `axum`, `tokio`, `clap`, `ratatui`, `crossterm`) + optional GPUI desktop client (`gpui_client/`, `gpui-ce`) + Flutter Companion UI (`flutter_client/`, Dart `^3.7.0`, Material 3)
 
 ## 1. Constitutional Invariants
 
