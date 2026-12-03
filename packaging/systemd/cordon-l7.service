@@ -1,5 +1,5 @@
 [Unit]
-Description=PyCentric Cordon Layer 7 Policy Engine (native Rust Gate 4 proxy, headless)
+Description=PyCentric Cordon Layer 7 Policy Engine (native Gate 4 HTTP forwarder and CONNECT policy gate; transparent TLS inspection requires mitmproxy)
 Documentation=https://pycentric.co.za
 After=network-online.target cordon-netns.service
 Wants=network-online.target cordon-netns.service

@@ -377,3 +377,20 @@ fn test_env_overrides_cannot_widen_policy_without_insecure_flag() {
             .any(|e| e.rule_id == RULE_POLICY_ENV_WIDENED)
     );
 }
+
+#[test]
+fn audit_redaction_strips_userinfo_query_and_fragment() {
+    assert_eq!(
+        redact_url_for_audit("https://user:pass@example.com/path?token=secret#frag"),
+        "https://example.com/path?redacted#redacted"
+    );
+    assert_eq!(
+        redact_url_for_audit("example.com/path?token=secret"),
+        "example.com/path?redacted"
+    );
+    assert_eq!(
+        redact_url_for_audit("https://example.com/path"),
+        "https://example.com/path"
+    );
+    assert_eq!(redact_url_for_audit(""), "");
+}
