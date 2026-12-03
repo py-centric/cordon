@@ -276,9 +276,16 @@ impl CordonEnvironmentConfig {
                 cfg.enable_build_scratch = Some(clean.eq_ignore_ascii_case("true"));
             }
             ("sandbox" | "", "tmpfs_size_mb") => {
-                cfg.tmpfs_size_mb = Some(clean.parse::<u32>().map_err(|_| {
-                    CordonError::InvalidInput(format!("Invalid tmpfs_size_mb '{clean}'"))
-                })?);
+                cfg.tmpfs_size_mb = Some(parse_resource_u32(key, clean)?);
+            }
+            ("sandbox" | "security" | "", "memory_limit_mb") => {
+                cfg.memory_limit_mb = Some(parse_resource_u32(key, clean)?);
+            }
+            ("sandbox" | "security" | "", "cpu_quota_percent") => {
+                cfg.cpu_quota_percent = Some(parse_resource_u32(key, clean)?);
+            }
+            ("sandbox" | "security" | "", "pids_max") => {
+                cfg.pids_max = Some(parse_resource_u32(key, clean)?);
             }
             _ => {
                 return Err(CordonError::InvalidInput(format!(
@@ -288,7 +295,6 @@ impl CordonEnvironmentConfig {
         }
         Ok(())
     }
-
     /// Serializes this configuration into a declarative `Cordonfile.toml`.
     pub fn to_toml_string(&self) -> String {
         let mut out = String::new();
@@ -312,7 +318,6 @@ impl CordonEnvironmentConfig {
             self.enable_build_scratch,
             false,
         );
-
         if !self.command_groups.is_empty()
             || !self.allowed_binaries.is_empty()
             || !self.directory_groups.is_empty()
@@ -322,11 +327,9 @@ impl CordonEnvironmentConfig {
             write_toml_string_array(&mut out, "allowed_binaries", &self.allowed_binaries, false);
             write_toml_string_array(&mut out, "directory_groups", &self.directory_groups, false);
         }
-
         let _ = writeln!(out, "\n[mounts]");
         write_toml_string_array(&mut out, "ro", &self.ro_binds, true);
         write_toml_string_array(&mut out, "rw", &self.rw_binds, true);
-
         if !self.mask_binaries.is_empty() || !self.masked_dirs.is_empty() {
             let _ = writeln!(out, "\n[security]");
             write_toml_string_array(&mut out, "mask_binaries", &self.mask_binaries, true);
@@ -388,4 +391,10 @@ fn write_vm_toml_section(out: &mut String, vm: &RawMicroVmSpec) {
         write_opt(out, "disk_bandwidth_mib_s", l.disk_bandwidth_mib_s, false);
         write_opt(out, "net_bandwidth_mbit_s", l.net_bandwidth_mbit_s, false);
     }
+}
+
+fn parse_resource_u32(key: &str, value: &str) -> Result<u32, CordonError> {
+    value
+        .parse::<u32>()
+        .map_err(|_| CordonError::InvalidInput(format!("Invalid {key} '{value}'")))
 }

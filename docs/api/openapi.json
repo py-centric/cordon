@@ -44,13 +44,12 @@
             ],
             "type": "string"
           },
-          "workspace_dir": {
+          "workspace_override": {
             "type": "string"
           }
         },
         "required": [
-          "config_content",
-          "workspace_dir"
+          "config_content"
         ],
         "type": "object"
       },
@@ -62,16 +61,31 @@
             },
             "type": "array"
           },
+          "extra_masked_binaries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "extra_rw_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "profile": {
             "default": "ai-agent",
             "type": "string"
           },
-          "workspace_dir": {
+          "vm": {
+            "$ref": "#/components/schemas/RawMicroVmSpec"
+          },
+          "workspace": {
             "type": "string"
           }
         },
         "required": [
-          "workspace_dir",
+          "workspace",
           "command"
         ],
         "type": "object"
@@ -131,6 +145,124 @@
           "instance",
           "trace_id"
         ],
+        "type": "object"
+      },
+      "RawMicroVmSpec": {
+        "properties": {
+          "backend": {
+            "type": "string"
+          },
+          "disk_mode": {
+            "type": "string"
+          },
+          "memory_mib": {
+            "type": "integer"
+          },
+          "vcpus": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SandboxCreateRequest": {
+        "properties": {
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config_content": {
+            "type": "string"
+          },
+          "config_format": {
+            "enum": [
+              "cordonfile",
+              "toml",
+              "json"
+            ],
+            "type": "string"
+          },
+          "cpu_quota_percent": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "memory_limit_mb": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "microvm": {
+            "$ref": "#/components/schemas/RawMicroVmSpec"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pids_max": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "profile",
+          "workspace"
+        ],
+        "type": "object"
+      },
+      "SandboxUpdateRequest": {
+        "properties": {
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config_content": {
+            "type": "string"
+          },
+          "config_format": {
+            "type": "string"
+          },
+          "cpu_quota_percent": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "memory_limit_mb": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "microvm": {
+            "$ref": "#/components/schemas/RawMicroVmSpec"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pids_max": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "configured",
+              "running",
+              "stopped",
+              "error"
+            ],
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
         "type": "object"
       }
     }
@@ -357,6 +489,175 @@
           }
         },
         "summary": "Retrieve a single workload profile"
+      }
+    },
+    "/api/v1/sandboxes": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Sandbox list"
+          }
+        },
+        "summary": "List stored sandbox definitions"
+      },
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Created sandbox"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Create a sandbox definition"
+      }
+    },
+    "/api/v1/sandboxes/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted sandbox"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Delete a sandbox definition"
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sandbox"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Get a sandbox definition"
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated sandbox"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Update a sandbox definition"
+      }
+    },
+    "/api/v1/sandboxes/{id}/compile": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Compiled launch plan"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Compile a stored sandbox definition"
+      }
+    },
+    "/api/v1/sandboxes/{id}/events": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sandbox audit events"
+          }
+        },
+        "summary": "List audit events associated with a sandbox"
       }
     },
     "/api/v1/templates": {

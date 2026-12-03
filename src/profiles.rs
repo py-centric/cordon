@@ -112,6 +112,9 @@ fn base_profile(
         allow_x11: false,
         allow_gpu_dri: false,
         tmpfs_size_mb: 512,
+        memory_limit_mb: 2048,
+        cpu_quota_percent: 200,
+        pids_max: 512,
         unshare_pid: true,
         unshare_ipc: true,
         die_with_parent: true,
@@ -128,6 +131,9 @@ pub fn list_profiles() -> Vec<CordonProfile> {
         FilesystemMode::WorkspaceRw,
         NetworkMode::Inspected,
     );
+    ai_agent.memory_limit_mb = 4096;
+    ai_agent.cpu_quota_percent = 300;
+    ai_agent.pids_max = 1024;
     ai_agent.allowed_domains = vec![
         "api.anthropic.com".to_owned(),
         "api.openai.com".to_owned(),
@@ -155,6 +161,9 @@ pub fn list_profiles() -> Vec<CordonProfile> {
         NetworkMode::None,
     );
     untrusted_code.tmpfs_size_mb = 256;
+    untrusted_code.memory_limit_mb = 1024;
+    untrusted_code.cpu_quota_percent = 100;
+    untrusted_code.pids_max = 256;
     untrusted_code.isolate_home_tmpfs = true;
 
     let mut package_build = base_profile(
@@ -165,6 +174,9 @@ pub fn list_profiles() -> Vec<CordonProfile> {
         NetworkMode::AllowlistOnly,
     );
     package_build.enable_build_scratch = true;
+    package_build.memory_limit_mb = 4096;
+    package_build.cpu_quota_percent = 300;
+    package_build.pids_max = 1024;
     package_build.allowed_domains = vec![
         "pypi.org".to_owned(),
         "files.pythonhosted.org".to_owned(),
@@ -191,6 +203,9 @@ pub fn list_profiles() -> Vec<CordonProfile> {
         "/usr/bin/ssh".to_owned(),
         "/usr/bin/scp".to_owned(),
     ];
+    network_audit.memory_limit_mb = 2048;
+    network_audit.cpu_quota_percent = 150;
+    network_audit.pids_max = 512;
     network_audit.post_allowed_hosts = default_post_allowed_vec();
 
     let mut gui_desktop = base_profile(
@@ -202,6 +217,9 @@ pub fn list_profiles() -> Vec<CordonProfile> {
     );
     gui_desktop.allow_gui_wayland = true;
     gui_desktop.allow_gpu_dri = true;
+    gui_desktop.memory_limit_mb = 4096;
+    gui_desktop.cpu_quota_percent = 200;
+    gui_desktop.pids_max = 512;
     gui_desktop.post_allowed_hosts = default_post_allowed_vec();
 
     let mut airgapped = base_profile(
@@ -212,6 +230,9 @@ pub fn list_profiles() -> Vec<CordonProfile> {
         NetworkMode::None,
     );
     airgapped.tmpfs_size_mb = 128;
+    airgapped.memory_limit_mb = 512;
+    airgapped.cpu_quota_percent = 50;
+    airgapped.pids_max = 128;
     airgapped.isolate_home_tmpfs = true;
 
     vec![

@@ -10,7 +10,9 @@ use crate::error::CordonError;
 use crate::l7_policy::{POLICY_FILE_ENV, write_policy_file};
 use crate::l7_proxy::run_l7_proxy_server;
 use crate::repl::{ReplNetMode, ReplSession, run_interactive_repl};
-use crate::sandbox::{prepare_live_execution_argv, sanitized_command};
+use crate::sandbox::{
+    prepare_live_execution_argv, prepare_live_execution_argv_enforced, sanitized_command,
+};
 use crate::tui::{render_tui_snapshot, run_interactive_tui};
 
 use super::plan::{CliPlanCompileInput, build_plan_from_cli_options, ensure_live_launch_supported};
@@ -67,9 +69,10 @@ fn execute_run_command(
         let policy_cfg = env_cfg.resolve_effective_policy()?;
         let _ = write_policy_file(&policy_cfg, std::path::Path::new(policy_path.trim()))?;
     }
-    let (live_argv, fallback_notice) = prepare_live_execution_argv(&plan, offline, host_net);
+    let (live_argv, fallback_notice) =
+        prepare_live_execution_argv_enforced(&plan, offline, host_net)?;
     if let Some(ref notice) = fallback_notice {
-        log_stderr_diagnostic("WARN", "sandbox.netns_fallback", notice);
+        log_stderr_diagnostic("WARN", "sandbox.launch_notice", notice);
     }
     let Some((program, args)) = live_argv.split_first() else {
         return Ok(1);
@@ -90,7 +93,7 @@ fn execute_shell_command(
     log_stderr_diagnostic("INFO", "sandbox.shell", &plan.profile_name);
     let (live_argv, fallback_notice) = prepare_live_execution_argv(&plan, offline, host_net);
     if let Some(ref notice) = fallback_notice {
-        log_stderr_diagnostic("WARN", "sandbox.netns_fallback", notice);
+        log_stderr_diagnostic("WARN", "sandbox.launch_notice", notice);
     }
     if dry_run {
         if json {
@@ -101,6 +104,10 @@ fn execute_shell_command(
         return Ok(0);
     }
     ensure_live_launch_supported(&plan)?;
+    let (live_argv, quota_notice) = prepare_live_execution_argv_enforced(&plan, offline, host_net)?;
+    if let Some(ref notice) = quota_notice {
+        log_stderr_diagnostic("INFO", "sandbox.quotas", notice);
+    }
     let Some((program, args)) = live_argv.split_first() else {
         return Ok(1);
     };

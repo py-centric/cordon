@@ -5,14 +5,14 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use super::{ReplNetMode, ReplSession, ts};
 use crate::config::{CordonEnvironmentConfig, expand_tilde};
 use crate::groups::{list_command_groups, list_directory_groups};
 use crate::plugins::{list_available_plugins, resolve_plugin};
 use crate::repl_editor::{reset_terminal_after_child, sanitize_terminal_text};
-use crate::sandbox::{prepare_live_execution_argv, sanitized_command};
-
-use super::{ReplNetMode, ReplSession, ts};
-
+use crate::sandbox::{
+    prepare_live_execution_argv, prepare_live_execution_argv_enforced, sanitized_command,
+};
 pub(super) fn discover_cordon_configs() -> Vec<String> {
     let mut results = Vec::new();
     for dir in [".", "configs"] {
@@ -37,7 +37,6 @@ pub(super) fn discover_cordon_configs() -> Vec<String> {
     results.sort();
     results
 }
-
 /// Writes a formatted summary of all pre-populated command groups and directory groups.
 pub fn write_groups_summary<W: Write>(out: &mut W) -> Result<()> {
     writeln!(
@@ -69,7 +68,6 @@ pub fn write_groups_summary<W: Write>(out: &mut W) -> Result<()> {
     }
     Ok(())
 }
-
 pub(super) fn expand_alias_if_present(session: &ReplSession, line: &str) -> String {
     let mut parts = line.splitn(2, char::is_whitespace);
     let first = parts.next().unwrap_or_default();
@@ -333,12 +331,19 @@ pub(super) fn execute_repl_sandbox_cmd<W: Write>(
         Ok(plan) => {
             let (live_argv, notice) = if session.net_mode == ReplNetMode::Netns {
                 (plan.full_argv.clone(), None)
-            } else {
+            } else if session.dry_run_only {
                 prepare_live_execution_argv(
                     &plan,
                     session.net_mode == ReplNetMode::Airgap,
                     session.net_mode == ReplNetMode::Direct,
                 )
+            } else {
+                prepare_live_execution_argv_enforced(
+                    &plan,
+                    session.net_mode == ReplNetMode::Airgap,
+                    session.net_mode == ReplNetMode::Direct,
+                )
+                .map_err(|e| anyhow::anyhow!(e.to_string()))?
             };
             if let Some(msg) = notice {
                 writeln!(out, "[cordon-repl] {}", ts(&msg))?;

@@ -23,7 +23,7 @@ use crate::ports::{AuditSinkPort, ProfileCatalogPort};
 use crate::profiles::BuiltinProfileCatalog;
 use crate::repl::{ReplNetMode, ReplSession, run_interactive_repl};
 use crate::repl_editor::reset_terminal_after_child;
-use crate::sandbox::{prepare_live_execution_argv, sanitized_command};
+use crate::sandbox::{prepare_live_execution_argv_enforced, sanitized_command};
 
 use super::input::handle_tui_key_event;
 use super::launch::{inject_shell_prompt, sandbox_shell_argv};
@@ -73,11 +73,11 @@ fn prepare_action_launch(
         let profile = plan.profile_name.clone();
         inject_shell_prompt(&mut plan, &profile);
     }
-    let (live_argv, notice) = prepare_live_execution_argv(
+    let (live_argv, notice) = prepare_live_execution_argv_enforced(
         &plan,
         app.net_mode == ReplNetMode::Airgap,
         app.net_mode == ReplNetMode::Direct,
-    );
+    )?;
     Ok(PreparedLaunch {
         live_argv,
         notice,

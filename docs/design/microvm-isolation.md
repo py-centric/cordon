@@ -202,7 +202,7 @@ virtiofsd uses `--sandbox=none` because bwrap already provides the namespaces an
 
 **Sealed workspace (block modes):** inside Gate 3, the workspace is packed into a read-only image at `/tmp/cordon-vm/workspace.img` with `mkfs.erofs`, or `mke2fs -d` when that is not installed. Size is capped (default 2 GiB, `--vm-workspace-cap`), and the image is always padded to the cap so its virtio-blk capacity is constant, which snapshot restore requires. The image is deleted on exit. Output write-back is out of scope for v1.
 
-**No `jailer`:** bwrap, AppArmor and Firecracker's built-in seccomp filters cover its role. cgroup v2 CPU and memory caps are a follow-up.
+**No `jailer`:** bwrap, AppArmor and Firecracker's built-in seccomp filters cover its role. Native launches use cgroup v2 CPU, memory and PID caps through `systemd-run --scope`; MicroVM guest quotas are carried in the VM plan.
 
 ## 9. Snapshots (Firecracker only)
 

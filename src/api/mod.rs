@@ -11,6 +11,8 @@ pub mod dto;
 pub mod handlers;
 pub mod middleware;
 pub mod openapi;
+pub mod sandbox_handlers;
+pub mod sandboxes;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -80,6 +82,7 @@ pub struct CordonControlPlane {
     sandbox: BwrapSandboxCompiler,
     apparmor: AppArmorProfileCompiler,
     network: NetnsTopologyCompiler,
+    sandboxes: sandboxes::SandboxStore,
     events: Arc<Mutex<VecDeque<AuditEvent>>>,
     evicted_total: Arc<AtomicU64>,
 }
@@ -115,6 +118,7 @@ impl CordonControlPlane {
             sandbox: BwrapSandboxCompiler,
             apparmor: AppArmorProfileCompiler,
             network: NetnsTopologyCompiler,
+            sandboxes: sandboxes::SandboxStore::in_memory(),
             events: Arc::new(Mutex::new(queue)),
             evicted_total: Arc::new(AtomicU64::new(0)),
         }

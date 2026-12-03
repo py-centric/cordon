@@ -1,5 +1,6 @@
 //! Bubblewrap (`bwrap`) 5-gate command compiler and host toolchain doctor.
 
+mod cgroup;
 mod doctor;
 mod env;
 mod policy;
@@ -7,6 +8,9 @@ mod runtime;
 #[cfg(test)]
 mod tests;
 
+pub use self::cgroup::{
+    ALLOW_UNENFORCED_ENV, build_systemd_run_argv, enforce_resource_limits, quota_properties,
+};
 pub use self::doctor::run_doctor_checks;
 pub use self::env::{SANITIZED_LAUNCHER_PATH, sanitized_command};
 pub use self::policy::{
@@ -17,7 +21,10 @@ pub use self::policy::{
     loaded_apparmor_profiles, parse_loaded_apparmor_profiles, rendered_apparmor_profile_name,
     resolve_canonical_paths, unix_socket_mask_candidates,
 };
-pub use self::runtime::{prepare_live_execution_argv, prepare_live_execution_argv_with_runtime};
+pub use self::runtime::{
+    prepare_live_execution_argv, prepare_live_execution_argv_enforced,
+    prepare_live_execution_argv_with_runtime,
+};
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -35,6 +42,10 @@ pub const SYSTEM_CA_BUNDLE_TARGETS: &[&str] = &[
     "/etc/pki/tls/certs/ca-bundle.crt",
     "/etc/ssl/ca-bundle.pem",
 ];
+
+fn tmpfs_bytes(megabytes: u32) -> String {
+    u64::from(megabytes).saturating_mul(1024 * 1024).to_string()
+}
 
 fn normalize_mask_dir(raw: &str) -> Result<String, CordonError> {
     let expanded = crate::config::expand_tilde(raw);
@@ -115,10 +126,16 @@ pub fn compile_launch_plan_with_masks(
         "/dev".to_owned(),
         "--proc".to_owned(),
         "/proc".to_owned(),
+        "--size".to_owned(),
+        tmpfs_bytes(profile.tmpfs_size_mb),
         "--tmpfs".to_owned(),
         "/tmp".to_owned(),
+        "--size".to_owned(),
+        tmpfs_bytes(profile.tmpfs_size_mb),
         "--tmpfs".to_owned(),
         "/var/tmp".to_owned(),
+        "--size".to_owned(),
+        tmpfs_bytes(profile.tmpfs_size_mb),
         "--tmpfs".to_owned(),
         "/dev/shm".to_owned(),
         "--clearenv".to_owned(),
@@ -233,6 +250,12 @@ pub fn compile_launch_plan_with_masks(
         full_argv,
         masked_binaries,
         masked_dirs: masked_dir_set.into_iter().collect(),
+        resource_limits: crate::domain::ResourceLimits {
+            memory_mb: profile.memory_limit_mb,
+            cpu_quota_percent: profile.cpu_quota_percent,
+            pids_max: profile.pids_max,
+            tmpfs_mb: profile.tmpfs_size_mb,
+        },
         env_overrides,
         gates_applied,
         network_mode: profile.network_mode,

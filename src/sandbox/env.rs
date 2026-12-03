@@ -31,6 +31,11 @@ pub fn sanitized_command(program: &str, args: &[String]) -> Command {
     if let Ok(home) = std::env::var("HOME") {
         command.env("HOME", home);
     }
+    for key in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] {
+        if let Ok(value) = std::env::var(key) {
+            command.env(key, value);
+        }
+    }
     command
 }
 
