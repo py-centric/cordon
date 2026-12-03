@@ -184,6 +184,18 @@ pub enum EnforcementPlane {
     Tshark,
 }
 
+const fn default_memory_limit_mb() -> u32 {
+    2048
+}
+
+const fn default_cpu_quota_percent() -> u32 {
+    200
+}
+
+const fn default_pids_max() -> u32 {
+    512
+}
+
 /// Complete, immutable sandbox and network policy profile for any workload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CordonProfile {
@@ -241,6 +253,15 @@ pub struct CordonProfile {
     pub allow_gpu_dri: bool,
     /// Ephemeral `/tmp` tmpfs size in megabytes.
     pub tmpfs_size_mb: u32,
+    /// Hard host memory budget in MiB (`0` disables the cgroup limit).
+    #[serde(default = "default_memory_limit_mb")]
+    pub memory_limit_mb: u32,
+    /// CPU bandwidth budget as a percentage of one core (`100` = one full core; `0` disables).
+    #[serde(default = "default_cpu_quota_percent")]
+    pub cpu_quota_percent: u32,
+    /// Maximum number of tasks in the sandbox cgroup (`0` disables).
+    #[serde(default = "default_pids_max")]
+    pub pids_max: u32,
     /// Enforce `--unshare-pid` and isolated `/proc` mount.
     pub unshare_pid: bool,
     /// Enforce `--unshare-ipc` namespace isolation.
@@ -249,6 +270,27 @@ pub struct CordonProfile {
     pub die_with_parent: bool,
     /// Combined system + mitmproxy CA bundle path on the host.
     pub ca_bundle_source: String,
+}
+
+/// Enforced cgroup v2 resource budget for a sandbox launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ResourceLimits {
+    /// Memory budget in MiB (`0` = unlimited).
+    pub memory_mb: u32,
+    /// CPU bandwidth percentage (`100` = one core; `0` = unlimited).
+    pub cpu_quota_percent: u32,
+    /// Maximum task count (`0` = unlimited).
+    pub pids_max: u32,
+    /// Ephemeral tmpfs size in MiB.
+    pub tmpfs_mb: u32,
+}
+
+impl ResourceLimits {
+    /// Returns `true` when no cgroup limit needs to be applied.
+    #[must_use]
+    pub const fn is_unlimited(self) -> bool {
+        self.memory_mb == 0 && self.cpu_quota_percent == 0 && self.pids_max == 0
+    }
 }
 
 /// Deterministic, auditable 5-gate execution plan compiled from a [`CordonProfile`].
@@ -271,6 +313,9 @@ pub struct SandboxLaunchPlan {
     /// Declarative `MASK_DIR` overlays, re-emitted last during live launch adaptation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masked_dirs: Vec<String>,
+    /// Enforced host cgroup v2 resource budget.
+    #[serde(default)]
+    pub resource_limits: ResourceLimits,
     /// Environment variables injected into the sandboxed process.
     pub env_overrides: BTreeMap<String, String>,
     /// Ordered list of isolation gates active for this launch plan.

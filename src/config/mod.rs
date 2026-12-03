@@ -107,6 +107,15 @@ pub struct CordonEnvironmentConfig {
     /// Optional override for ephemeral `/tmp` size in MB.
     #[serde(default)]
     pub tmpfs_size_mb: Option<u32>,
+    /// Optional host memory budget in MiB (`0` disables).
+    #[serde(default)]
+    pub memory_limit_mb: Option<u32>,
+    /// Optional CPU bandwidth budget as a percentage of one core.
+    #[serde(default)]
+    pub cpu_quota_percent: Option<u32>,
+    /// Optional maximum task count (`0` disables).
+    #[serde(default)]
+    pub pids_max: Option<u32>,
     /// Additional host directories or files mounted read-only (`--ro-bind`).
     #[serde(default)]
     pub ro_binds: Vec<String>,
@@ -176,6 +185,9 @@ impl Default for CordonEnvironmentConfig {
             isolate_home_tmpfs: None,
             enable_build_scratch: None,
             tmpfs_size_mb: None,
+            memory_limit_mb: None,
+            cpu_quota_percent: None,
+            pids_max: None,
             ro_binds: Vec::new(),
             rw_binds: Vec::new(),
             mask_binaries: Vec::new(),

@@ -33,6 +33,22 @@ pub fn prepare_live_execution_argv(
     )
 }
 
+/// Prepares a live argv and enforces the plan's cgroup v2 resource quotas.
+pub fn prepare_live_execution_argv_enforced(
+    plan: &SandboxLaunchPlan,
+    force_offline: bool,
+    force_host_net: bool,
+) -> Result<(Vec<String>, Option<String>), crate::error::CordonError> {
+    let (argv, notice) = prepare_live_execution_argv(plan, force_offline, force_host_net);
+    let (argv, quota_notice) = super::cgroup::enforce_resource_limits(plan, argv)?;
+    let combined = match (notice, quota_notice) {
+        (Some(left), Some(right)) => Some(format!("{left}; {right}")),
+        (Some(notice), None) | (None, Some(notice)) => Some(notice),
+        (None, None) => None,
+    };
+    Ok((argv, combined))
+}
+
 /// [`prepare_live_execution_argv`] with an explicit XDG runtime directory for socket masking.
 #[must_use]
 pub fn prepare_live_execution_argv_with_runtime(

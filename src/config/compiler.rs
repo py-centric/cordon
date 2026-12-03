@@ -49,6 +49,15 @@ impl CordonEnvironmentConfig {
         if let Some(tmp_mb) = self.tmpfs_size_mb {
             profile.tmpfs_size_mb = tmp_mb;
         }
+        if let Some(memory_mb) = self.memory_limit_mb {
+            profile.memory_limit_mb = memory_mb;
+        }
+        if let Some(cpu_percent) = self.cpu_quota_percent {
+            profile.cpu_quota_percent = cpu_percent;
+        }
+        if let Some(pids) = self.pids_max {
+            profile.pids_max = pids;
+        }
 
         for ro in &self.ro_binds {
             let expanded = expand_tilde(ro);

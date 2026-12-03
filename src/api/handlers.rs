@@ -260,6 +260,24 @@ pub fn build_router_with_options(
         .route("/api/v1/apparmor/{profile}", get(handle_apparmor))
         .route("/api/v1/network/{profile}", get(handle_network))
         .route("/api/v1/events", get(handle_events))
+        .route(
+            "/api/v1/sandboxes",
+            get(super::sandbox_handlers::list).post(super::sandbox_handlers::create),
+        )
+        .route(
+            "/api/v1/sandboxes/{id}",
+            get(super::sandbox_handlers::get)
+                .put(super::sandbox_handlers::update)
+                .delete(super::sandbox_handlers::delete),
+        )
+        .route(
+            "/api/v1/sandboxes/{id}/compile",
+            post(super::sandbox_handlers::compile),
+        )
+        .route(
+            "/api/v1/sandboxes/{id}/events",
+            get(super::sandbox_handlers::events),
+        )
         .route("/api/v1/compile", post(handle_compile))
         .route("/api/v1/compile-config", post(handle_compile_config))
         .route(
@@ -313,7 +331,9 @@ pub async fn serve_control_plane(host: &str, port: u16) -> Result<(), CordonErro
         auth_token,
         bound_authority: Some(addr),
     };
-    let router = build_router_with_options(CordonControlPlane::new(), options);
+    let state =
+        CordonControlPlane::new().with_sandbox_store(super::sandboxes::SandboxStore::from_env());
+    let router = build_router_with_options(state, options);
     axum::serve(
         listener,
         router.into_make_service_with_connect_info::<SocketAddr>(),
