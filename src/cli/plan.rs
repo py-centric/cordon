@@ -41,6 +41,13 @@ pub fn ensure_live_launch_supported(plan: &SandboxLaunchPlan) -> Result<(), Cord
             "live MicroVM launch is not available in this build yet; use --dry-run or inspect-cmd to review the Gate 3.5 plan".to_owned(),
         ));
     }
+    if std::env::var("CORDON_REQUIRE_APPARMOR").is_ok_and(|value| value == "1")
+        && !plan.full_argv.iter().any(|arg| arg == "aa-exec")
+    {
+        return Err(CordonError::InvalidInput(
+            "CORDON_REQUIRE_APPARMOR=1 but no enforce-mode AppArmor profile is attachable; refusing degraded live launch".to_owned(),
+        ));
+    }
     Ok(())
 }
 
