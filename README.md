@@ -183,6 +183,20 @@ cordon run --allow-bin bat --allow-bin rg --allow-group search-tools --mount-gro
 | `ls [configs\|mounts\|bins\|groups\|plugins]` | Shorthand to list executable `Cordonfile`s, mounts, binaries, groups, or plugins |
 | `./<Cordonfile\|script>` | Load and execute a `Cordonfile` or workspace script directly |
 | `set -g @plugin 'cordon-plugins/<name>'` | Tmux-style directive to load `cordon-fish` or `cordon-hud` |
+| `t` | Cycle semantic colour themes inside the TUI |
+
+#### TUI colour profiles
+
+```bash
+# Select a built-in theme, or use CORDON_THEME / ~/.config/cordon/theme.toml.
+cordon tui --theme high-contrast
+
+# Custom semantic palette (TOML): foreground, muted, border, focus, selection,
+# allow, block, warning, direct_risk. Colours accept #RRGGBB, ANSI names,
+# ansi:<index>, and default.
+```
+
+Built-ins: `dark`, `light`, `high-contrast`, `monochrome`, `terminal`, `nord`, `solarized-dark`, `solarized-light`, `dracula`, `gruvbox-dark`, and `gruvbox-light`. `NO_COLOR` and `TERM=dumb` force monochrome output. Colour is never the only status signal: verdicts, focus markers and selection pointers remain textual.
 
 - **Built-in First-Party Plugins (`cordon plugin list` / `cordon plugin info <name>`)**:
   - [`plugins/cordon-fish/plugin.toml`](plugins/cordon-fish/plugin.toml): Fish-shell inline ghost autosuggestions, live token syntax coloring (valid commands in bold green, unknown in bold red, flags in cyan, strings in yellow, groups in bold magenta, existing paths underlined in blue), and abbreviated `prompt_pwd` (`~/P/cordon`).
@@ -207,7 +221,7 @@ Design, threat model, and roadmap: [`docs/design/microvm-isolation.md`](docs/des
 
 ## 5. Packaging, Distribution & Shell Completions (`dist/` & `packaging/`)
 
-Cordon ships with a reproducible packaging pipeline ([`scripts/package-dist.sh`](scripts/package-dist.sh) and [`packaging/`](packaging)) supporting standalone Linux tarballs, Debian/Ubuntu `.deb`, Fedora/RHEL `.rpm`, `AppImage`, `Flatpak`, `systemd` service units, and native **Bash**, **Zsh**, and **Fish** shell completions ([`packaging/completions/`](packaging/completions)):
+Cordon ships with a reproducible packaging pipeline ([`scripts/package-dist.sh`](scripts/package-dist.sh) and [`packaging/`](packaging)) supporting validated standalone Linux tarballs, Debian/Ubuntu `.deb`, `systemd` service units, and native **Bash**, **Zsh**, and **Fish** shell completions. RPM, AppImage, and Flatpak definitions are experimental and are not produced by the current release pipeline ([`packaging/completions/`](packaging/completions)):
 
 ```bash
 # Build dist/pycentric-cordon-1.0.0-linux-x86_64.tar.gz, dist/pycentric-cordon_1.0.0_amd64.deb, and dist/SHA256SUMS
@@ -237,7 +251,7 @@ cordon completions bash --output ~/.local/share/bash-completion/completions/cord
 - [`src/profiles.rs`](src/profiles.rs): Built-in catalog of the 6 universal workload profiles and `DEFAULT_POST_ALLOWED_LLM_HOSTS`.
 - [`src/sandbox.rs`](src/sandbox.rs): 5-gate Bubblewrap (`bwrap`) + `ip netns` launch plan compiler, `.git` read-only overlay, `TMPDIR` build scratch, and `cordon doctor` verifier.
 - [`src/apparmor.rs`](src/apparmor.rs): AppArmor 4.0 Mandatory Access Control generator (`abi <abi/4.0>`, `userns,`, `mount,`, capability/ptrace denials, BYOB `/tmp` noexec, credential & self-tampering blocks).
-- [`src/network.rs`](src/network.rs): `ip netns`, `veth`, `route_localnet=1`, TCP 80/443 `REDIRECT`, DNS DNAT to the host-local resolver `10.200.1.1:53` (optional `dnsmasq` query logging), UDP 443 QUIC `icmp-port-unreachable` fallback (RFC 9114), IPv6 bypass disable (`net.ipv6` disable + `ip6tables FORWARD -j DROP`), and fail-closed `FORWARD -j DROP`.
+- [`src/network.rs`](src/network.rs): `ip netns`, `veth`, `route_localnet=0`, TCP 80/443 `REDIRECT`, DNS DNAT to the host-local resolver `10.200.1.1:53` (optional `dnsmasq` query logging), UDP 443 QUIC `icmp-port-unreachable` fallback (RFC 9114), IPv6 bypass disable (`net.ipv6` disable + `ip6tables FORWARD -j DROP`), and fail-closed `FORWARD -j DROP`.
 - [`src/l7_policy.rs`](src/l7_policy.rs) & [`src/l7_proxy.rs`](src/l7_proxy.rs): Regex secret-egress scanner with SHA-256 secret fingerprinting (`secret_fingerprint`), DoH resolver blocker, mutating HTTP verb guard (`UNAUTHORIZED_MUTATING_METHOD`), domain allowlist evaluator, runtime policy file loader (`/run/cordon/policy.json`), and headless Gate 4 L7 HTTP/HTTPS enforcement proxy (`cordon l7-proxy`).
 - [`src/api.rs`](src/api.rs) & [`src/dashboard.rs`](src/dashboard.rs): Async `axum` + `tokio` HTTP Control Plane and WCAG 2.1 AA Tri-Theme (`Light` / `Dark` / `High-Contrast` 7:1) Web Dashboard with multi-locale i18n (`en`, `af`, `zu`), 5-gate tablist rail, and 1-click Fogg ($B=MAP$) attack presets.
 - [`src/tui.rs`](src/tui.rs): `ratatui` + `crossterm` terminal telemetry dashboard.
@@ -246,7 +260,7 @@ cordon completions bash --output ~/.local/share/bash-completion/completions/cord
 ### 6.2 Configs, Plugins, Packaging, Production Scripts & Multi-Platform Clients
 - [`configs/`](configs): Executable reproducible configs (`Cordonfile.opencode`, `opencode.cordon.toml`, `Cordonfile.antigravity`, `antigravity.cordon.toml`, `Cordonfile.python`, `python-sandbox.cordon.toml`, `package-build.cordon.toml`).
 - [`plugins/`](plugins): Tmux-style Cordon plugin manifests ([`plugins/cordon-fish/plugin.toml`](plugins/cordon-fish/plugin.toml), [`plugins/cordon-hud/plugin.toml`](plugins/cordon-hud/plugin.toml)).
-- [`packaging/`](packaging) & [`scripts/package-dist.sh`](scripts/package-dist.sh): Multi-target `.deb`, `.rpm`, `AppImage`, `Flatpak`, `systemd`, `completions/` (`cordon.bash`, `_cordon`, `cordon.fish`), and tarball distribution pipeline.
+- [`packaging/`](packaging) & [`scripts/package-dist.sh`](scripts/package-dist.sh): Validated `.deb`, tarball, `systemd`, `completions/` (`cordon.bash`, `_cordon`, `cordon.fish`), and host lifecycle pipeline. RPM, AppImage, and Flatpak definitions remain experimental.
 - [`deploy/`](deploy): Production host deployment scripts (`deploy/bin/agent-sandbox`, `deploy/bin/agent-shell`, `deploy/net/setup-sandbox-net.sh`, `deploy/apparmor/usr.local.bin.agent-shell`, `deploy/tests/verify_sandbox_tv.sh`). The L7 enforcement plane runs `cordon l7-proxy` headless under `systemd` (`cordon-l7.service`) writing `0640` JSONL audit events to `/var/log/cordon/audit.jsonl`.
 - [`flutter_client/`](flutter_client): Multi-platform Flutter companion UI (`Mobile < 600px`, `Tablet 600-840px`, `Desktop > 840px`) with Material 3 Tri-Theme and ARB localization.
 - `docs/newsletter/post-your-ai-agent-runs-as-you.php` (internal (not published) staging artifact for the PyCentric web site): Public-safe web newsletter (problem framing, protection outcomes, exposure self-check). Contains no implementation details; keep it that way.
@@ -273,7 +287,7 @@ Cordon is open core: the engine is `AGPL-3.0-only`; supported enterprise package
 - **Corresponding Source**: Corresponding Source for a running instance is available at https://github.com/pycentric/cordon/tree/v<version> (the tag matching the running version). This matches the `GET /api/v1/meta` response (`licence`, `corresponding_source`) and the dashboard, TUI, and Flutter footers.
 
 ### Commercial alternative for AGPL-blocked procurement
-If `AGPL-3.0-only` is blocked by your procurement or distribution policy (for example, embedding Cordon in a proprietary product, appliance, or closed hosted service), PyCentric offers commercial terms for the branded `pycentric-cordon` distribution: contact [legal@pycentric.co.za](mailto:legal@pycentric.co.za). The supported enterprise distribution ships under commercial terms ([`LICENSE-PYCENTRIC.md`](LICENSE-PYCENTRIC.md) Part B) with a trade mark grant, support/SLA entitlement, and compliance documentation.
+If `AGPL-3.0-only` is blocked by your procurement or distribution policy (for example, embedding Cordon in a proprietary product, appliance, or closed hosted service), PyCentric offers commercial terms for the branded `pycentric-cordon` distribution: contact [legal@pycentric.co.za](mailto:legal@pycentric.co.za). The supported enterprise distribution ships under commercial terms ([`LICENSE-PYCENTRIC.md`](LICENSE-PYCENTRIC.md) Part B) under separately executed commercial terms; support/SLA entitlements apply only when expressly contracted.
 
 ### Trade marks
 "PyCentric", "PyCentric Cordon", "Cordon", `pycentric-cordon`, and `org.pycentric` are trade marks of PyCentric (Pty) Ltd. The AGPL grant conveys no trade mark rights (AGPL section 7(e)). Forks and modified builds must not use PyCentric marks in a way that implies endorsement or origin by PyCentric.
@@ -299,6 +313,10 @@ If `AGPL-3.0-only` is blocked by your procurement or distribution policy (for ex
 | `POST` | `/api/v1/compile-config` | Compile deterministic 5-gate `SandboxLaunchPlan` directly from a `Cordonfile`, TOML, or JSON config |
 | `POST` | `/api/v1/evaluate-l7` | Simulate L7 URL/method/payload policy & secret scan (`Trace-ID` & validated `Idempotency-Key` supported) |
 
+**Remote access is fail-closed.** Loopback binds work without a token. A non-loopback bind refuses to start unless `CORDON_API_TOKEN` or the first line of `CORDON_API_TOKEN_FILE` supplies a bearer token. TLS termination, user identity, roles and tenancy are not built in; remote enterprise deployments must place the service behind an authenticated HTTPS reverse proxy and are not equivalent to local/SSH operation.
+
+`GET /health/readiness` reports control-plane and required host-tool readiness, not proof that AppArmor or live network mediation is effective. Use `/api/v1/doctor` for gate details.
+
 ---
 
 ## 9. Governance, Design Tokens & Verification Contracts
@@ -306,7 +324,7 @@ If `AGPL-3.0-only` is blocked by your procurement or distribution policy (for ex
 - **Constitutional Governance**: [`agents.md`](agents.md) defines the repository invariants (zero-trust fail-closed defaults, `unwrap_used`/`expect_used` denied, `<= 400`-line source modules, and zero-em-dash typography). [`design.md`](design.md) defines the multi-surface UI/UX specification (Web Dashboard, Ratatui TUI, and Flutter companion).
 - **W3C Design Tokens**: [`tokens/design-tokens.json`](tokens/design-tokens.json) is the single source of truth for PyCentric Midnight Slate / Royal Violet / Emerald / Crimson / Amber semantic tokens, bound into [`flutter_client/lib/src/theme/design_tokens.dart`](flutter_client/lib/src/theme/design_tokens.dart).
 - **API & Idempotency Contracts**: `GET /openapi.json` serves the live OpenAPI 3.1.0 contract. Mutating `POST` endpoints validate `Idempotency-Key` headers (rejecting empty, >128-char, or non-ASCII/control-character keys with RFC 7807 `400 Bad Request`).
-- **Quality & Coverage Gates**: CI enforces `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check`, and `cargo llvm-cov --summary-only --fail-under-lines 90`.
+- **Quality & Coverage Gates**: CI enforces `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check`, and `scripts/verify-coverage.sh` (`>= 90%` lines and `>= 88%` regions).
 - **Git Hooks (`prek`)**: [`.pre-commit-config.yaml`](.pre-commit-config.yaml) configures `prek` with `pre-commit` checks (formatting, clippy, unit tests, typography, bundle lint, shell syntax, `<= 400`-line file cap) and `pre-push` checks (full test suite, dynamic debug/overflow analysis, `>= 90%` line & `>= 88%` region/branch coverage via [`scripts/verify-coverage.sh`](scripts/verify-coverage.sh), `cargo deny`, and `cargo audit`). Install with `prek install --install-hooks`.
 - **E2E & Load Contracts**: [`tests/tea/cordon_api.tea`](tests/tea/cordon_api.tea) (with [`tests/tea/sut.yaml`](tests/tea/sut.yaml)) verifies HTTP endpoints and RFC 7807 errors via Tea; [`tests/pummel/cordon_load.yaml`](tests/pummel/cordon_load.yaml) defines the Pummel/Goose load SLA (`p95 <= 200ms`, `p99 <= 500ms`, `0%` 5xx).
 

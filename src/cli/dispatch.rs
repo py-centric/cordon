@@ -1,10 +1,8 @@
 //! Top-level CLI command dispatcher and execution handlers (`run`, `shell`, `inspect-cmd`, `repl`, `tui`, `serve`, `l7-proxy`).
 
+use anyhow::Result;
 use std::io::IsTerminal;
 use std::path::PathBuf;
-use std::process::Command;
-
-use anyhow::Result;
 
 use crate::api::{CordonControlPlane, serve_control_plane};
 use crate::config::CordonEnvironmentConfig;
@@ -12,7 +10,7 @@ use crate::error::CordonError;
 use crate::l7_policy::{POLICY_FILE_ENV, write_policy_file};
 use crate::l7_proxy::run_l7_proxy_server;
 use crate::repl::{ReplNetMode, ReplSession, run_interactive_repl};
-use crate::sandbox::prepare_live_execution_argv;
+use crate::sandbox::{prepare_live_execution_argv, sanitized_command};
 use crate::tui::{render_tui_snapshot, run_interactive_tui};
 
 use super::plan::{CliPlanCompileInput, build_plan_from_cli_options, ensure_live_launch_supported};
@@ -76,7 +74,7 @@ fn execute_run_command(
     let Some((program, args)) = live_argv.split_first() else {
         return Ok(1);
     };
-    let status = Command::new(program).args(args).status()?;
+    let status = sanitized_command(program, args).status()?;
     Ok(status.code().unwrap_or(1))
 }
 
@@ -106,13 +104,14 @@ fn execute_shell_command(
     let Some((program, args)) = live_argv.split_first() else {
         return Ok(1);
     };
-    let status = Command::new(program).args(args).status()?;
+    let status = sanitized_command(program, args).status()?;
     Ok(status.code().unwrap_or(1))
 }
 
 fn execute_tui_command(
     profile: &str,
     workspace: Option<PathBuf>,
+    theme: Option<&str>,
     snapshot: bool,
     json: bool,
 ) -> Result<i32> {
@@ -124,7 +123,7 @@ fn execute_tui_command(
         && std::io::stdout().is_terminal()
     {
         log_stderr_diagnostic("INFO", "tui.interactive", profile);
-        return Ok(run_interactive_tui(profile, workspace)?);
+        return Ok(run_interactive_tui(profile, workspace, theme)?);
     }
     let plane = CordonControlPlane::new();
     let rendered = render_tui_snapshot(&plane, 100, 16)?;
@@ -339,8 +338,9 @@ pub async fn execute_cli(cli: CordonCli) -> Result<i32> {
         Commands::Tui {
             profile,
             workspace,
+            theme,
             snapshot,
-        } => execute_tui_command(&profile, workspace, snapshot, cli.json),
+        } => execute_tui_command(&profile, workspace, theme.as_deref(), snapshot, cli.json),
         Commands::Completions { shell, output } => {
             handle_completions(shell, output.as_deref(), cli.json)
         }

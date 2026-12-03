@@ -25,16 +25,32 @@ pub struct ControlPlaneOptions {
 }
 
 impl ControlPlaneOptions {
-    /// Builds options from the `CORDON_API_TOKEN` environment variable.
+    /// Builds options from `CORDON_API_TOKEN` or the first line of `CORDON_API_TOKEN_FILE`.
     #[must_use]
     pub fn from_env() -> Self {
         Self {
-            auth_token: std::env::var("CORDON_API_TOKEN")
-                .ok()
-                .filter(|token| !token.trim().is_empty()),
+            auth_token: resolve_api_token(),
             bound_authority: None,
         }
     }
+}
+
+/// Resolves the control-plane bearer token from the environment or a token file.
+///
+/// `CORDON_API_TOKEN_FILE` supports systemd `LoadCredential=` and container secret mounts
+/// without exposing the token in the process environment.
+#[must_use]
+pub fn resolve_api_token() -> Option<String> {
+    if let Ok(token) = std::env::var("CORDON_API_TOKEN")
+        && !token.trim().is_empty()
+    {
+        return Some(token);
+    }
+    let path = std::env::var("CORDON_API_TOKEN_FILE").ok()?;
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|token| token.trim().to_owned())
+        .filter(|token| !token.is_empty())
 }
 
 /// Hand-rolled token bucket (one per remote address) for POST rate limiting.

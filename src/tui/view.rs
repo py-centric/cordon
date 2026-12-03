@@ -4,7 +4,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::domain::Verdict;
 use crate::ports::AuditSinkPort;
@@ -25,34 +25,37 @@ pub fn draw_interactive_tui(frame: &mut Frame<'_>, app: &TuiApp) {
         ])
         .split(frame.area());
 
-    let net_badge = match app.net_mode {
-        ReplNetMode::Auto | ReplNetMode::Netns => "AUTO (Netns / Fail-Closed Airgap)",
-        ReplNetMode::Airgap => "AIRGAP (--unshare-net)",
-        ReplNetMode::Direct => "DIRECT (--host-net)",
+    let theme = &app.theme;
+    let (net_badge, net_color) = match app.net_mode {
+        ReplNetMode::Auto | ReplNetMode::Netns => {
+            ("AUTO (Netns / Fail-Closed Airgap)", theme.allow)
+        }
+        ReplNetMode::Airgap => ("AIRGAP (--unshare-net)", theme.allow),
+        ReplNetMode::Direct => ("DIRECT (--host-net: HOST NETWORK RISK)", theme.direct_risk),
     };
 
     let header = Paragraph::new(Line::from(vec![
         Span::styled(
             " CORDON ",
             Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
+                .fg(theme.foreground)
+                .bg(theme.focus)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(" Interactive 5-Gate Sandbox Launcher & Telemetry | Profile: "),
         Span::styled(
             ts(app.active_profile_name()),
             Style::default()
-                .fg(Color::Yellow)
+                .fg(theme.warning)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(" | Net: "),
         Span::styled(
             net_badge,
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(net_color).add_modifier(Modifier::BOLD),
         ),
+        Span::raw(" | Theme: "),
+        Span::styled(theme.name.clone(), Style::default().fg(theme.muted)),
     ]))
     .block(
         Block::default()
@@ -77,10 +80,10 @@ pub fn draw_interactive_tui(frame: &mut Frame<'_>, app: &TuiApp) {
 
     let profile_border = if app.active_pane == TuiPane::Profiles {
         Style::default()
-            .fg(Color::Cyan)
+            .fg(theme.focus)
             .add_modifier(Modifier::BOLD)
     } else {
-        Style::default()
+        Style::default().fg(theme.border)
     };
     let profile_items: Vec<ListItem<'_>> = app
         .profiles
@@ -94,10 +97,10 @@ pub fn draw_interactive_tui(frame: &mut Frame<'_>, app: &TuiApp) {
             };
             let style = if idx == app.selected_profile_idx {
                 Style::default()
-                    .fg(Color::Cyan)
+                    .fg(theme.selection)
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default()
+                Style::default().fg(theme.foreground)
             };
             ListItem::new(Line::styled(
                 format!(
@@ -119,14 +122,16 @@ pub fn draw_interactive_tui(frame: &mut Frame<'_>, app: &TuiApp) {
                 "[1] Workload Profiles (6)",
             )),
     );
-    frame.render_widget(profiles_widget, left_rows[0]);
+    let mut profile_state = ListState::default();
+    profile_state.select(Some(app.selected_profile_idx));
+    frame.render_stateful_widget(profiles_widget, left_rows[0], &mut profile_state);
 
     let config_border = if app.active_pane == TuiPane::Configs {
         Style::default()
-            .fg(Color::Cyan)
+            .fg(theme.focus)
             .add_modifier(Modifier::BOLD)
     } else {
-        Style::default()
+        Style::default().fg(theme.border)
     };
     let config_items: Vec<ListItem<'_>> = app
         .config_entries
@@ -144,10 +149,10 @@ pub fn draw_interactive_tui(frame: &mut Frame<'_>, app: &TuiApp) {
             );
             let style = if idx == app.selected_config_idx {
                 Style::default()
-                    .fg(Color::Yellow)
+                    .fg(theme.selection)
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default()
+                Style::default().fg(theme.foreground)
             };
             ListItem::new(Line::styled(format!("{marker} {label}"), style))
         })
@@ -161,14 +166,16 @@ pub fn draw_interactive_tui(frame: &mut Frame<'_>, app: &TuiApp) {
                 "[2] Configs (Enter/x to Run)",
             )),
     );
-    frame.render_widget(configs_widget, left_rows[1]);
+    let mut config_state = ListState::default();
+    config_state.select(Some(app.selected_config_idx));
+    frame.render_stateful_widget(configs_widget, left_rows[1], &mut config_state);
 
     let groups_border = if app.active_pane == TuiPane::Groups {
         Style::default()
-            .fg(Color::Cyan)
+            .fg(theme.focus)
             .add_modifier(Modifier::BOLD)
     } else {
-        Style::default()
+        Style::default().fg(theme.border)
     };
     let group_items: Vec<ListItem<'_>> = app
         .group_entries
@@ -189,12 +196,12 @@ pub fn draw_interactive_tui(frame: &mut Frame<'_>, app: &TuiApp) {
             };
             let style = if idx == app.selected_group_idx {
                 Style::default()
-                    .fg(Color::Cyan)
+                    .fg(theme.selection)
                     .add_modifier(Modifier::BOLD)
             } else if enabled {
-                Style::default().fg(Color::Green)
+                Style::default().fg(theme.allow)
             } else {
-                Style::default()
+                Style::default().fg(theme.foreground)
             };
             ListItem::new(Line::styled(
                 format!("{pointer} {check} ({kind_tag}) {slug}"),
@@ -211,14 +218,16 @@ pub fn draw_interactive_tui(frame: &mut Frame<'_>, app: &TuiApp) {
                 "[3] Tool & Dir Groups (Space)",
             )),
     );
-    frame.render_widget(groups_widget, body_cols[1]);
+    let mut group_state = ListState::default();
+    group_state.select(Some(app.selected_group_idx));
+    frame.render_stateful_widget(groups_widget, body_cols[1], &mut group_state);
 
     let telemetry_border = if app.active_pane == TuiPane::Telemetry {
         Style::default()
-            .fg(Color::Cyan)
+            .fg(theme.focus)
             .add_modifier(Modifier::BOLD)
     } else {
-        Style::default()
+        Style::default().fg(theme.border)
     };
     let events = app.plane.recent_events(TELEMETRY_EVENT_WINDOW);
     let event_items: Vec<ListItem<'_>> = events
@@ -226,9 +235,9 @@ pub fn draw_interactive_tui(frame: &mut Frame<'_>, app: &TuiApp) {
         .skip(app.telemetry_scroll.min(events.len().saturating_sub(1)))
         .map(|ev| {
             let color = match ev.verdict {
-                Verdict::Allow => Color::Green,
-                Verdict::Block => Color::Red,
-                Verdict::Audit => Color::Yellow,
+                Verdict::Allow => theme.allow,
+                Verdict::Block => theme.block,
+                Verdict::Audit => theme.warning,
             };
             ListItem::new(Line::styled(
                 format!(

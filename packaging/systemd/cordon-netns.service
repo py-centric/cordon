@@ -7,7 +7,8 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/lib/cordon/setup-sandbox-net.sh
+ExecStart=/usr/lib/cordon/setup-sandbox-net.sh up
+ExecStop=/usr/lib/cordon/setup-sandbox-net.sh down
 # Gate 1 provisioning needs exactly: CAP_SYS_ADMIN (ip netns add bind-mounts),
 # CAP_NET_ADMIN (veth/iptables/sysctl), and CAP_NET_RAW (tshark capture).
 # Everything else is dropped from the bounding set.

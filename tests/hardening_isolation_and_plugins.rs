@@ -19,7 +19,7 @@ use cordon::sandbox::{
 };
 
 mod common;
-use common::{argv_triples, tmp_dir};
+use common::tmp_dir;
 
 #[test]
 fn ch03_socket_masks_present_in_live_bwrap_argv() {
@@ -58,13 +58,12 @@ fn ch03_socket_masks_present_in_live_bwrap_argv() {
             .map(|c| c.to_string_lossy().into_owned())
             .unwrap_or_default()
     };
-    let triples = argv_triples(&live_argv);
     for socket in [rt.join("systemd/private"), rt.join("bus")] {
         let target = canon(&socket);
         assert!(
-            triples
-                .iter()
-                .any(|(f, s, d)| f == "--ro-bind" && s == "/dev/null" && *d == target),
+            live_argv
+                .windows(3)
+                .any(|w| w[0] == "--ro-bind" && w[1] == "/dev/null" && w[2] == target),
             "CH-03: socket {socket:?} must be masked with /dev/null"
         );
     }

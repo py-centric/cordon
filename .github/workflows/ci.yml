@@ -31,10 +31,11 @@ jobs:
         run: cargo fmt --check
       - name: cargo clippy (-D warnings)
         run: cargo clippy --all-targets -- -D warnings
-      - name: Docs hygiene (em-dash + bundle-lint)
+      - name: Docs and module hygiene (em-dash, bundle-lint, 400-line cap)
         run: |
           bash scripts/check-emdash.sh
           bash scripts/bundle-lint.sh
+          bash scripts/check-file-size.sh
 
   test:
     name: Test (Rust engine)
@@ -58,9 +59,8 @@ jobs:
       - uses: taiki-e/install-action@cargo-llvm-cov
       - name: Fetch Rust dependencies
         run: cargo fetch --locked
-      - name: cargo llvm-cov (line coverage gate)
-        # Gate raised to 90% after Wave 2 REPL/TUI/CLI/API unit test additions.
-        run: cargo llvm-cov --offline --summary-only --fail-under-lines 90
+      - name: Rust coverage (lines and regions)
+        run: bash scripts/verify-coverage.sh
 
   audit:
     name: Dependency audit (cargo deny + cargo audit)

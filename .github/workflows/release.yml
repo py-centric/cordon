@@ -29,13 +29,70 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    name: release
+  preflight:
+    name: preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag != '' && inputs.tag || github.ref }}
+          fetch-depth: 0
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+
+      - name: Install coverage and audit tools
+        run: |
+          cargo install cargo-llvm-cov cargo-deny cargo-audit --locked
+
+      - name: Preflight checks for the exact release revision
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets --offline --locked -- -D warnings
+          cargo test --offline --locked --all-targets
+          bash scripts/verify-coverage.sh
+          bash scripts/check-file-size.sh
+          bash scripts/check-emdash.sh
+          bash scripts/bundle-lint.sh
+          cargo deny --offline check
+          cargo audit --no-fetch
+
+  release:
+    name: release
+    needs: preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag != '' && inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Resolve release tag before building
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="${GITHUB_REF_NAME}"
+          elif [ -n "${INPUT_TAG:-}" ]; then
+            tag="${INPUT_TAG}"
+          else
+            echo "FAIL: workflow_dispatch requires the 'tag' input naming an existing v* tag" >&2
+            exit 1
+          fi
+          case "${tag}" in
+            v*) ;;
+            *)
+              echo "FAIL: release tag must match v* (got: ${tag})" >&2
+              exit 1
+              ;;
+          esac
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "${tag}^{commit}")"
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "Releasing tag: ${tag} at $(git rev-parse HEAD)"
 
       - name: Install Task runner (go-task)
         run: |
@@ -64,29 +121,6 @@ jobs:
           ( cd dist && sha256sum -- *.tar.gz *.deb *.rpm > SHA256SUMS )
           echo "SHA256SUMS:"
           cat dist/SHA256SUMS
-
-      - name: Resolve release tag
-        id: tag
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            tag="${GITHUB_REF_NAME}"
-          elif [ -n "${INPUT_TAG:-}" ]; then
-            tag="${INPUT_TAG}"
-          else
-            echo "FAIL: workflow_dispatch requires the 'tag' input naming an existing v* tag" >&2
-            exit 1
-          fi
-          case "${tag}" in
-            v*) ;;
-            *)
-              echo "FAIL: release tag must match v* (got: ${tag})" >&2
-              exit 1
-              ;;
-          esac
-          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
-          echo "Releasing tag: ${tag}"
 
       - name: Create GitHub Release (gh CLI)
         env:

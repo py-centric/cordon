@@ -2,9 +2,7 @@
 
 use std::path::Path;
 
-use super::policy::{
-    AGENT_SHELL_APPARMOR_PROFILE, find_binary_on_path, loaded_apparmor_profile_names,
-};
+use super::policy::{AGENT_SHELL_APPARMOR_PROFILE, find_binary_on_path, loaded_apparmor_profiles};
 use crate::domain::{DoctorCheck, DoctorReport};
 
 /// Runs non-destructive host environment and kernel capability checks (`cordon doctor`).
@@ -78,23 +76,31 @@ pub fn run_doctor_checks() -> DoctorReport {
         },
     });
 
-    let loaded_profiles = loaded_apparmor_profile_names();
-    let attachable_profile = loaded_profiles
-        .iter()
-        .find(|name| name.as_str() == AGENT_SHELL_APPARMOR_PROFILE || name.starts_with("cordon_"));
+    let loaded_profiles = loaded_apparmor_profiles();
+    let attachable_profile = loaded_profiles.iter().find(|(name, mode)| {
+        mode == "enforce"
+            && (name.as_str() == AGENT_SHELL_APPARMOR_PROFILE || name.starts_with("cordon_"))
+    });
+    let complain_only = loaded_profiles.iter().any(|(name, mode)| {
+        mode == "complain"
+            && (name.as_str() == AGENT_SHELL_APPARMOR_PROFILE || name.starts_with("cordon_"))
+    });
     checks.push(DoctorCheck {
         name: "apparmor_confinement".to_owned(),
         passed: aa_exec_present && attachable_profile.is_some(),
         required: false,
         detail: match attachable_profile {
-            Some(profile_name) if aa_exec_present => {
-                format!("Gate 2 attachable via aa-exec -p {profile_name}")
+            Some((profile_name, _)) if aa_exec_present => {
+                format!("Gate 2 attachable in enforce mode via aa-exec -p {profile_name}")
             }
-            Some(profile_name) => {
-                format!("profile '{profile_name}' loaded but aa-exec missing on PATH")
+            Some((profile_name, _)) => {
+                format!("profile '{profile_name}' is enforced but aa-exec is missing on PATH")
+            }
+            None if complain_only => {
+                "cordon/agent_shell AppArmor profile is loaded in complain mode only; Gate 2 will not be attached".to_owned()
             }
             None => {
-                "no cordon/agent_shell AppArmor profile loaded; launches will report Gate 2 as not applied".to_owned()
+                "no enforced cordon/agent_shell AppArmor profile loaded; launches will report Gate 2 as not applied".to_owned()
             }
         },
     });

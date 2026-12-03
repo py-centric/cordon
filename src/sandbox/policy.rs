@@ -93,30 +93,52 @@ pub fn rendered_apparmor_profile_name(profile_name: &str) -> String {
     format!("cordon_{}", profile_name.replace('-', "_"))
 }
 
-/// Reads the AppArmor profile names currently loaded in the kernel (securityfs).
+/// Parses `/sys/kernel/security/apparmor/profiles` content into `(name, mode)` pairs.
 #[must_use]
-pub fn loaded_apparmor_profile_names() -> Vec<String> {
-    let Ok(raw) = std::fs::read_to_string("/sys/kernel/security/apparmor/profiles") else {
-        return Vec::new();
-    };
+pub fn parse_loaded_apparmor_profiles(raw: &str) -> Vec<(String, String)> {
     raw.lines()
         .filter_map(|line| {
-            line.split_once(" (")
-                .map(|(name, _)| name.trim().to_owned())
+            let (name, rest) = line.split_once(" (")?;
+            let mode = rest.split(')').next().unwrap_or_default().trim();
+            Some((name.trim().to_owned(), mode.to_owned()))
         })
         .collect()
 }
 
-/// Resolves the AppArmor profile that can actually confine this launch (CH-04), or `None` when
-/// confinement is not attachable.
+/// Reads loaded AppArmor profiles and their kernel mode (`enforce`, `complain`, `kill`).
+#[must_use]
+pub fn loaded_apparmor_profiles() -> Vec<(String, String)> {
+    let Ok(raw) = std::fs::read_to_string("/sys/kernel/security/apparmor/profiles") else {
+        return Vec::new();
+    };
+    parse_loaded_apparmor_profiles(&raw)
+}
+
+/// Reads the AppArmor profile names currently loaded in the kernel (securityfs).
+#[must_use]
+pub fn loaded_apparmor_profile_names() -> Vec<String> {
+    loaded_apparmor_profiles()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// Resolves an AppArmor profile that is loaded in **enforce** mode and can confine this launch.
+///
+/// Complain-mode profiles are deliberately not accepted as confinement: they report violations
+/// without blocking them and must never be attested as an applied gate.
 #[must_use]
 pub fn apparmor_confinement_target(profile_name: &str) -> Option<String> {
     find_binary_on_path("aa-exec")?;
-    let loaded = loaded_apparmor_profile_names();
+    let loaded = loaded_apparmor_profiles();
     let rendered = rendered_apparmor_profile_name(profile_name);
     [rendered, AGENT_SHELL_APPARMOR_PROFILE.to_owned()]
         .into_iter()
-        .find(|candidate| loaded.iter().any(|loaded_name| loaded_name == candidate))
+        .find(|candidate| {
+            loaded
+                .iter()
+                .any(|(loaded_name, mode)| loaded_name == candidate && mode == "enforce")
+        })
 }
 
 /// Builds the `aa-exec -p <profile> --` confinement prefix for live launches.
@@ -140,7 +162,10 @@ pub fn aa_exec_microvm_confinement_prefix(profile_name: &str) -> Vec<String> {
         return Vec::new();
     }
     let target = format!("{}_microvm", rendered_apparmor_profile_name(profile_name));
-    if loaded_apparmor_profile_names().contains(&target) {
+    if loaded_apparmor_profiles()
+        .iter()
+        .any(|(name, mode)| name == &target && mode == "enforce")
+    {
         vec![
             "aa-exec".to_owned(),
             "-p".to_owned(),
@@ -196,6 +221,10 @@ pub fn unix_socket_mask_candidates(runtime_dir: &str) -> Vec<SocketMaskTarget> {
             kind: SocketMaskKind::EmptyDir,
         },
         SocketMaskTarget {
+            path: format!("{runtime}/podman/podman.sock"),
+            kind: SocketMaskKind::EmptyFile,
+        },
+        SocketMaskTarget {
             path: "/run/dbus/system_bus_socket".to_owned(),
             kind: SocketMaskKind::EmptyFile,
         },
@@ -207,7 +236,39 @@ pub fn unix_socket_mask_candidates(runtime_dir: &str) -> Vec<SocketMaskTarget> {
             path: "/var/run/docker.sock".to_owned(),
             kind: SocketMaskKind::EmptyFile,
         },
+        SocketMaskTarget {
+            path: "/run/podman/podman.sock".to_owned(),
+            kind: SocketMaskKind::EmptyFile,
+        },
+        SocketMaskTarget {
+            path: "/run/containerd/containerd.sock".to_owned(),
+            kind: SocketMaskKind::EmptyFile,
+        },
+        SocketMaskTarget {
+            path: "/var/run/containerd/containerd.sock".to_owned(),
+            kind: SocketMaskKind::EmptyFile,
+        },
     ]
+}
+
+/// Fixed system-wide container and desktop service sockets masked even when no user runtime
+/// directory can be resolved.
+#[must_use]
+pub fn fixed_unix_socket_mask_candidates() -> Vec<SocketMaskTarget> {
+    [
+        "/run/dbus/system_bus_socket",
+        "/run/docker.sock",
+        "/var/run/docker.sock",
+        "/run/podman/podman.sock",
+        "/run/containerd/containerd.sock",
+        "/var/run/containerd/containerd.sock",
+    ]
+    .into_iter()
+    .map(|path| SocketMaskTarget {
+        path: path.to_owned(),
+        kind: SocketMaskKind::EmptyFile,
+    })
+    .collect()
 }
 
 /// Resolves the current user's XDG runtime directory (`$XDG_RUNTIME_DIR`, falling back to `/run/user/<uid>`).
@@ -229,10 +290,11 @@ pub(super) fn emit_socket_masks(
     seen_null_masks: &mut BTreeSet<String>,
     xdg_runtime_dir: Option<&str>,
 ) {
-    let Some(runtime_dir) = xdg_runtime_dir else {
-        return;
-    };
-    for target in unix_socket_mask_candidates(runtime_dir) {
+    let mut candidates = fixed_unix_socket_mask_candidates();
+    if let Some(runtime_dir) = xdg_runtime_dir {
+        candidates.extend(unix_socket_mask_candidates(runtime_dir));
+    }
+    for target in candidates {
         if std::fs::symlink_metadata(&target.path).is_err() {
             continue;
         }
@@ -262,4 +324,48 @@ pub(super) fn find_binary_on_path(binary: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixListener;
+
+    use super::*;
+
+    #[test]
+    fn socket_mask_emitter_covers_empty_file_and_empty_dir_targets() {
+        let dir = std::env::temp_dir().join(format!("cordon-policy-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("systemd")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        std::fs::create_dir_all(dir.join("keyring")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let _file = UnixListener::bind(dir.join("systemd/private"))
+            .unwrap_or_else(|e| panic!("socket: {e}"));
+        let mut argv = Vec::new();
+        let mut seen = BTreeSet::new();
+        emit_socket_masks(&mut argv, &mut seen, Some(&dir.to_string_lossy()));
+        assert!(
+            argv.windows(3)
+                .any(|w| w[0] == "--ro-bind" && w[1] == "/dev/null")
+        );
+        assert!(argv.windows(2).any(|w| w[0] == "--tmpfs"));
+        let mut fixed_argv = Vec::new();
+        let mut fixed_seen = BTreeSet::new();
+        emit_socket_masks(&mut fixed_argv, &mut fixed_seen, None);
+        assert!(fixed_argv.len() < argv.len() || fixed_argv.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn binary_lookup_and_runtime_directory_helpers_are_non_panicking() {
+        assert!(find_binary_on_path("definitely-missing-cordon-binary").is_none());
+        let _ = find_binary_on_path("sh");
+        let _ = current_xdg_runtime_dir();
+    }
+
+    #[test]
+    fn apparmor_prefixes_are_empty_or_well_formed() {
+        let prefix = aa_exec_confinement_prefix("ai-agent");
+        assert!(prefix.is_empty() || prefix.first().is_some_and(|value| value == "aa-exec"));
+        let microvm = aa_exec_microvm_confinement_prefix("ai-agent");
+        assert!(microvm.is_empty() || microvm.first().is_some_and(|value| value == "aa-exec"));
+    }
 }

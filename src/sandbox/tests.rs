@@ -202,6 +202,66 @@ fn socket_mask_candidates_cover_host_service_sockets() {
 }
 
 #[test]
+fn socket_candidates_include_rootless_podman_and_apparmor_names_are_stable() {
+    let targets = unix_socket_mask_candidates("/run/user/4242");
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.path == "/run/user/4242/podman/podman.sock")
+    );
+    assert_eq!(
+        rendered_apparmor_profile_name("ai-agent"),
+        "cordon_ai_agent"
+    );
+    assert_eq!(
+        rendered_apparmor_profile_name("untrusted-code"),
+        "cordon_untrusted_code"
+    );
+    let home = test_home();
+    assert!(is_unsafe_writable_path("/", None));
+    assert!(is_unsafe_writable_path("/home/tester/", Some(&home)));
+    assert!(is_unsafe_writable_path(
+        "/home/tester/.ssh/keys",
+        Some(&home)
+    ));
+    assert!(!is_unsafe_writable_path("/home/tester2", Some(&home)));
+    assert!(!is_unsafe_writable_path("/srv/work", None));
+}
+
+#[test]
+fn apparmor_profile_parser_preserves_kernel_mode_and_skips_malformed_lines() {
+    let parsed = parse_loaded_apparmor_profiles(
+        "cordon_ai_agent (enforce)\nagent_shell (complain)\nmalformed line\ncordon_x (kill)\n",
+    );
+    assert_eq!(
+        parsed,
+        vec![
+            ("cordon_ai_agent".to_owned(), "enforce".to_owned()),
+            ("agent_shell".to_owned(), "complain".to_owned()),
+            ("cordon_x".to_owned(), "kill".to_owned()),
+        ]
+    );
+    assert_eq!(parse_loaded_apparmor_profiles(""), Vec::new());
+}
+
+#[test]
+fn fixed_socket_masks_cover_container_services_without_runtime_dir() {
+    let candidates = fixed_unix_socket_mask_candidates();
+    let paths: Vec<&str> = candidates
+        .iter()
+        .map(|target| target.path.as_str())
+        .collect();
+    for expected in [
+        "/run/dbus/system_bus_socket",
+        "/run/docker.sock",
+        "/run/podman/podman.sock",
+        "/run/containerd/containerd.sock",
+    ] {
+        assert!(paths.contains(&expected), "missing fixed mask {expected}");
+    }
+}
+
+#[test]
 fn doctor_reports_confinement_status() {
     let report = run_doctor_checks();
     assert!(

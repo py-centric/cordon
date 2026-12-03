@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -55,12 +55,40 @@ async fn handle_liveness() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "status": "alive" }))
 }
 
-async fn handle_readiness(State(state): State<CordonControlPlane>) -> Json<serde_json::Value> {
+async fn handle_readiness(State(state): State<CordonControlPlane>) -> Response {
     let h = state.health();
-    Json(serde_json::json!({
-        "status": "ready",
+    let doctor = state.doctor();
+    let required_failures: Vec<&str> = doctor
+        .checks
+        .iter()
+        .filter(|check| check.required && !check.passed)
+        .map(|check| check.name.as_str())
+        .collect();
+    let ready = required_failures.is_empty();
+    let body = serde_json::json!({
+        "status": if ready { "ready" } else { "not_ready" },
+        "scope": "control_plane_and_required_host_tools",
         "profiles_loaded": h.profiles_count,
-    }))
+        "required_failures": required_failures,
+        "note": "AppArmor attachment and live gate effectiveness are reported by /api/v1/doctor and are not implied by this probe",
+    });
+    let status = if ready {
+        axum::http::StatusCode::OK
+    } else {
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    };
+    (status, Json(body)).into_response()
+}
+
+async fn handle_not_found(req: Request) -> Response {
+    let trace_id = extract_trace_id(req.headers());
+    super::middleware::problem_response(&crate::error::Rfc7807ProblemDetails::from_status(
+        404,
+        "Not Found",
+        "The requested route is not part of the Cordon control plane",
+        req.uri().path(),
+        &trace_id,
+    ))
 }
 
 async fn handle_openapi() -> Json<serde_json::Value> {
@@ -238,6 +266,7 @@ pub fn build_router_with_options(
             "/api/v1/evaluate-l7",
             post(handle_evaluate_l7).layer(DefaultBodyLimit::max(EVALUATE_L7_BODY_LIMIT_BYTES)),
         )
+        .fallback(handle_not_found)
         .with_state(state)
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(
@@ -257,14 +286,31 @@ pub fn build_router_with_options(
         .layer(axum::middleware::from_fn(security_headers_middleware))
 }
 
+/// Returns `true` for loopback bind addresses accepted without a bearer token.
+fn is_loopback_bind_host(host: &str) -> bool {
+    let host = host.trim().trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
 /// Starts the async `axum` HTTP Control Plane on `host:port`.
+///
+/// Non-loopback binds fail closed unless `CORDON_API_TOKEN` or `CORDON_API_TOKEN_FILE`
+/// supplies a bearer token. TLS termination and user/tenant identity remain the
+/// responsibility of an authenticated reverse proxy for remote deployments.
 pub async fn serve_control_plane(host: &str, port: u16) -> Result<(), CordonError> {
+    let auth_token = crate::api::middleware::resolve_api_token();
+    if !is_loopback_bind_host(host) && auth_token.is_none() {
+        return Err(CordonError::InvalidInput(format!(
+            "refusing unauthenticated non-loopback bind '{host}:{port}'; set CORDON_API_TOKEN or CORDON_API_TOKEN_FILE, or bind 127.0.0.1 and use SSH forwarding"
+        )));
+    }
     let addr = format!("{host}:{port}");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     let options = ControlPlaneOptions {
-        auth_token: std::env::var("CORDON_API_TOKEN")
-            .ok()
-            .filter(|token| !token.trim().is_empty()),
+        auth_token,
         bound_authority: Some(addr),
     };
     let router = build_router_with_options(CordonControlPlane::new(), options);

@@ -8,6 +8,60 @@ use crate::repl::ReplNetMode;
 
 use super::{TuiApp, TuiLaunchAction, TuiPane};
 
+/// Splits a command line into arguments while honouring single and double quotes and backslash
+/// escapes. No shell expansion or evaluation is performed.
+pub fn parse_command_line(input: &str) -> Result<Vec<String>, String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut started = false;
+
+    for ch in input.chars() {
+        if escaped {
+            if quote == Some('"') && !matches!(ch, '"' | '\\' | '$' | '`') {
+                current.push('\\');
+            }
+            current.push(ch);
+            escaped = false;
+            started = true;
+            continue;
+        }
+        match (quote, ch) {
+            (Some(q), c) if c == q => {
+                quote = None;
+                started = true;
+            }
+            (Some('"') | None, '\\') => escaped = true,
+            (Some(_), c) => current.push(c),
+            (None, '\'' | '"') => {
+                quote = Some(ch);
+                started = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if started || !current.is_empty() {
+                    args.push(std::mem::take(&mut current));
+                    started = false;
+                }
+            }
+            (None, c) => {
+                current.push(c);
+                started = true;
+            }
+        }
+    }
+    if escaped {
+        return Err("command ends with a dangling backslash".to_owned());
+    }
+    if let Some(q) = quote {
+        return Err(format!("unterminated {q} quote"));
+    }
+    if started || !current.is_empty() {
+        args.push(current);
+    }
+    Ok(args)
+}
+
 /// Processes a single keyboard event against [`TuiApp`], updating navigation or queueing a launch action.
 pub fn handle_tui_key_event(app: &mut TuiApp, key: KeyEvent) {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
@@ -30,11 +84,23 @@ pub fn handle_tui_key_event(app: &mut TuiApp, key: KeyEvent) {
             }
             KeyCode::Enter => {
                 let raw = app.command_input.trim().to_owned();
-                app.input_mode = false;
-                app.command_input.clear();
-                if !raw.is_empty() {
-                    let argv: Vec<String> = raw.split_whitespace().map(str::to_owned).collect();
-                    app.pending_launch = Some(TuiLaunchAction::CustomCommand(argv));
+                if raw.is_empty() {
+                    app.input_mode = false;
+                    app.command_input.clear();
+                } else {
+                    match parse_command_line(&raw) {
+                        Ok(argv) if !argv.is_empty() => {
+                            app.input_mode = false;
+                            app.command_input.clear();
+                            app.pending_launch = Some(TuiLaunchAction::CustomCommand(argv));
+                        }
+                        Ok(_) => {
+                            "Command is empty after parsing.".clone_into(&mut app.status_message);
+                        }
+                        Err(err) => {
+                            app.status_message = format!("Command parse error: {err}");
+                        }
+                    }
                 }
             }
             KeyCode::Backspace => {
@@ -109,16 +175,36 @@ pub fn handle_tui_key_event(app: &mut TuiApp, key: KeyEvent) {
         }
         KeyCode::Char('n') => {
             app.net_mode = match app.net_mode {
-                ReplNetMode::Auto | ReplNetMode::Netns => ReplNetMode::Airgap,
-                ReplNetMode::Airgap => ReplNetMode::Direct,
-                ReplNetMode::Direct => ReplNetMode::Auto,
+                ReplNetMode::Auto | ReplNetMode::Netns => {
+                    app.confirm_direct_net = false;
+                    ReplNetMode::Airgap
+                }
+                ReplNetMode::Airgap if app.confirm_direct_net => {
+                    app.confirm_direct_net = false;
+                    ReplNetMode::Direct
+                }
+                ReplNetMode::Airgap => {
+                    app.confirm_direct_net = true;
+                    ReplNetMode::Airgap
+                }
+                ReplNetMode::Direct => {
+                    app.confirm_direct_net = false;
+                    ReplNetMode::Auto
+                }
             };
-            app.status_message = format!("Switched network execution mode to {:?}.", app.net_mode);
+            app.status_message = if app.confirm_direct_net {
+                "DIRECT host networking exposes the host network namespace. Press n again to confirm, or switch pane to cancel.".to_owned()
+            } else {
+                format!("Switched network execution mode to {:?}.", app.net_mode)
+            };
             app.record_event(
                 Verdict::Allow,
                 &format!("net_mode={:?}", app.net_mode),
                 "TUI_NET_MODE_CHANGE",
             );
+        }
+        KeyCode::Char('t') => {
+            app.cycle_theme();
         }
         KeyCode::Char('d') => {
             let report = app.sandbox.run_doctor_checks();
@@ -167,93 +253,4 @@ pub fn handle_tui_key_event(app: &mut TuiApp, key: KeyEvent) {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
-    use super::handle_tui_key_event;
-    use crate::tui::{TuiApp, TuiLaunchAction, TuiPane};
-
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
-    }
-
-    #[test]
-    fn navigation_keys_switch_panes_and_move_selection() {
-        let mut app = TuiApp::new("ai-agent", Some(PathBuf::from(".")));
-        assert_eq!(app.active_pane, TuiPane::Profiles);
-
-        handle_tui_key_event(&mut app, key(KeyCode::Tab));
-        assert_eq!(app.active_pane, TuiPane::Configs);
-        handle_tui_key_event(&mut app, key(KeyCode::BackTab));
-        assert_eq!(app.active_pane, TuiPane::Profiles);
-
-        handle_tui_key_event(&mut app, key(KeyCode::Char('j')));
-        assert_eq!(app.selected_profile_idx, 1);
-        handle_tui_key_event(&mut app, key(KeyCode::Char('k')));
-        assert_eq!(app.selected_profile_idx, 0);
-
-        handle_tui_key_event(&mut app, key(KeyCode::Char('2')));
-        assert_eq!(app.active_pane, TuiPane::Configs);
-        handle_tui_key_event(&mut app, key(KeyCode::Down));
-        handle_tui_key_event(&mut app, key(KeyCode::Up));
-
-        handle_tui_key_event(&mut app, key(KeyCode::Char('3')));
-        assert_eq!(app.active_pane, TuiPane::Groups);
-        handle_tui_key_event(&mut app, key(KeyCode::Down));
-        handle_tui_key_event(&mut app, key(KeyCode::Up));
-        handle_tui_key_event(&mut app, key(KeyCode::Char(' ')));
-
-        handle_tui_key_event(&mut app, key(KeyCode::Char('4')));
-        assert_eq!(app.active_pane, TuiPane::Telemetry);
-        handle_tui_key_event(&mut app, key(KeyCode::Down));
-        handle_tui_key_event(&mut app, key(KeyCode::Up));
-    }
-
-    #[test]
-    fn action_keys_and_command_input_mode_work() {
-        let mut app = TuiApp::new("ai-agent", Some(PathBuf::from(".")));
-
-        handle_tui_key_event(&mut app, key(KeyCode::Char('n')));
-        handle_tui_key_event(&mut app, key(KeyCode::Char('n')));
-        handle_tui_key_event(&mut app, key(KeyCode::Char('n')));
-        handle_tui_key_event(&mut app, key(KeyCode::Char('d')));
-        assert!(app.status_message.contains("Host Doctor:"));
-
-        handle_tui_key_event(&mut app, key(KeyCode::Char('s')));
-        assert_eq!(app.pending_launch, Some(TuiLaunchAction::SandboxShell));
-        handle_tui_key_event(&mut app, key(KeyCode::Char('r')));
-        assert_eq!(app.pending_launch, Some(TuiLaunchAction::InteractiveRepl));
-        handle_tui_key_event(&mut app, key(KeyCode::Char('x')));
-        assert_eq!(app.pending_launch, Some(TuiLaunchAction::RunSelectedConfig));
-
-        handle_tui_key_event(&mut app, key(KeyCode::Char(':')));
-        assert!(app.input_mode);
-        handle_tui_key_event(&mut app, key(KeyCode::Char('l')));
-        handle_tui_key_event(&mut app, key(KeyCode::Char('s')));
-        handle_tui_key_event(&mut app, key(KeyCode::Backspace));
-        handle_tui_key_event(&mut app, key(KeyCode::Char('s')));
-        handle_tui_key_event(&mut app, key(KeyCode::Enter));
-        assert!(!app.input_mode);
-        assert_eq!(
-            app.pending_launch,
-            Some(TuiLaunchAction::CustomCommand(vec!["ls".to_owned()]))
-        );
-
-        handle_tui_key_event(&mut app, key(KeyCode::Char('c')));
-        handle_tui_key_event(
-            &mut app,
-            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
-        );
-        assert!(!app.input_mode);
-        assert!(!app.should_quit);
-
-        handle_tui_key_event(&mut app, key(KeyCode::Char('c')));
-        handle_tui_key_event(&mut app, key(KeyCode::Esc));
-        assert!(!app.input_mode);
-
-        handle_tui_key_event(&mut app, key(KeyCode::Char('q')));
-        assert!(app.should_quit);
-    }
-}
+mod tests;

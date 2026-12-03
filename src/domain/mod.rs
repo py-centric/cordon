@@ -268,6 +268,9 @@ pub struct SandboxLaunchPlan {
     pub full_argv: Vec<String>,
     /// Host binaries masked with `/dev/null` inside the mount namespace.
     pub masked_binaries: Vec<String>,
+    /// Declarative `MASK_DIR` overlays, re-emitted last during live launch adaptation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub masked_dirs: Vec<String>,
     /// Environment variables injected into the sandboxed process.
     pub env_overrides: BTreeMap<String, String>,
     /// Ordered list of isolation gates active for this launch plan.

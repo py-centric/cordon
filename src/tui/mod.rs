@@ -6,7 +6,9 @@
 //!   customization, and live sandbox session launching (`Shell`, `REPL`, `Command`, `Cordonfile`).
 
 mod input;
+mod launch;
 mod runner;
+mod theme;
 mod view;
 
 use std::collections::BTreeMap;
@@ -17,6 +19,7 @@ use uuid::Uuid;
 
 pub use input::handle_tui_key_event;
 pub use runner::{render_tui_snapshot, run_interactive_tui};
+pub use theme::TuiTheme;
 pub use view::draw_interactive_tui;
 
 use crate::api::CordonControlPlane;
@@ -133,6 +136,10 @@ pub struct TuiApp {
     pub active_pane: TuiPane,
     /// Active network execution mode (`Auto`, `Airgap`, `Direct`).
     pub net_mode: ReplNetMode,
+    /// Semantic colour theme.
+    pub theme: TuiTheme,
+    /// Set after the first `n` press from Airgap; the next `n` enables Direct mode.
+    pub confirm_direct_net: bool,
     /// Active workspace directory.
     pub workspace: PathBuf,
     /// Whether the inline command prompt (`c` / `:`) is currently open.
@@ -204,6 +211,8 @@ impl TuiApp {
             telemetry_scroll: 0,
             active_pane: TuiPane::Profiles,
             net_mode: ReplNetMode::Auto,
+            theme: TuiTheme::resolve(None),
+            confirm_direct_net: false,
             workspace: ws,
             input_mode: false,
             command_input: String::new(),
@@ -211,6 +220,36 @@ impl TuiApp {
             should_quit: false,
             pending_launch: None,
         }
+    }
+
+    /// Applies an explicit theme selection after construction.
+    #[must_use]
+    pub fn with_theme(mut self, theme: TuiTheme) -> Self {
+        self.theme = theme;
+        self
+    }
+
+    /// Cycles through the built-in accessible palettes at runtime.
+    pub fn cycle_theme(&mut self) {
+        const ORDER: &[&str] = &[
+            "dark",
+            "light",
+            "high-contrast",
+            "monochrome",
+            "nord",
+            "solarized-dark",
+            "solarized-light",
+            "dracula",
+            "gruvbox-dark",
+            "gruvbox-light",
+        ];
+        let current = self.theme.name.as_str();
+        let next = ORDER
+            .iter()
+            .position(|name| *name == current)
+            .map_or(0, |idx| (idx + 1) % ORDER.len());
+        self.theme = TuiTheme::named(ORDER[next]);
+        self.status_message = format!("Colour theme: {}.", self.theme.name);
     }
 
     /// Returns the currently selected profile slug.
@@ -329,41 +368,4 @@ impl TuiApp {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tui_pane_cycles_and_app_compiles_plan_and_toggles_groups() {
-        assert_eq!(TuiPane::Profiles.next(), TuiPane::Configs);
-        assert_eq!(TuiPane::Configs.next(), TuiPane::Groups);
-        assert_eq!(TuiPane::Groups.next(), TuiPane::Telemetry);
-        assert_eq!(TuiPane::Telemetry.next(), TuiPane::Profiles);
-        assert_eq!(TuiPane::Profiles.prev(), TuiPane::Telemetry);
-        assert_eq!(TuiPane::Telemetry.prev(), TuiPane::Groups);
-        assert_eq!(TuiPane::Groups.prev(), TuiPane::Configs);
-        assert_eq!(TuiPane::Configs.prev(), TuiPane::Profiles);
-
-        let mut app = TuiApp::new("ai-agent", None);
-        assert!(app.active_config_path().is_none());
-        let (_profile, plan) = app
-            .compile_active_plan(&[])
-            .unwrap_or_else(|e| panic!("compile plan: {e}"));
-        assert_ne!(plan.full_argv.len(), 0);
-
-        app.record_event(Verdict::Allow, "test-subject", "unit-test");
-        app.record_event(Verdict::Block, "blocked-subject", "unit-test");
-        app.telemetry_scroll = 999;
-        app.clamp_telemetry_scroll();
-        assert!(app.telemetry_scroll <= app.max_telemetry_scroll());
-
-        // Toggle a command group and a directory group
-        app.selected_group_idx = 0;
-        app.toggle_selected_group();
-        app.toggle_selected_group();
-        if let Some(dir_idx) = app.group_entries.iter().position(|(is_dir, _, _)| *is_dir) {
-            app.selected_group_idx = dir_idx;
-            app.toggle_selected_group();
-            app.toggle_selected_group();
-        }
-    }
-}
+mod tests;

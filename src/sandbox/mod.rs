@@ -1,24 +1,28 @@
 //! Bubblewrap (`bwrap`) 5-gate command compiler and host toolchain doctor.
 
 mod doctor;
+mod env;
 mod policy;
 mod runtime;
 #[cfg(test)]
 mod tests;
 
 pub use self::doctor::run_doctor_checks;
+pub use self::env::{SANITIZED_LAUNCHER_PATH, sanitized_command};
 pub use self::policy::{
     AGENT_SHELL_APPARMOR_PROFILE, FORBIDDEN_RW_EXACT_PATHS, FORBIDDEN_RW_HOME_SECRET_SUBTREES,
     FORBIDDEN_RW_SYSTEM_PATHS, SocketMaskKind, SocketMaskTarget, aa_exec_confinement_prefix,
     aa_exec_microvm_confinement_prefix, apparmor_confinement_target, current_xdg_runtime_dir,
-    is_unsafe_writable_path, loaded_apparmor_profile_names, rendered_apparmor_profile_name,
+    fixed_unix_socket_mask_candidates, is_unsafe_writable_path, loaded_apparmor_profile_names,
+    loaded_apparmor_profiles, parse_loaded_apparmor_profiles, rendered_apparmor_profile_name,
     resolve_canonical_paths, unix_socket_mask_candidates,
 };
 pub use self::runtime::{prepare_live_execution_argv, prepare_live_execution_argv_with_runtime};
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
+use self::env::{apply_binary_masking, apply_ca_overlay};
 use crate::domain::{
     CanonicalPath, CordonProfile, DoctorReport, FilesystemMode, NetworkMode, SandboxLaunchPlan,
 };
@@ -41,63 +45,6 @@ fn normalize_mask_dir(raw: &str) -> Result<String, CordonError> {
         )));
     }
     Ok(trimmed.to_owned())
-}
-
-fn apply_ca_overlay(
-    profile: &CordonProfile,
-    bwrap_argv: &mut Vec<String>,
-) -> BTreeMap<String, String> {
-    let mut env_overrides = BTreeMap::new();
-    env_overrides.insert("CORDON_SANDBOX".to_owned(), "1".to_owned());
-    env_overrides.insert("CORDON_PROFILE".to_owned(), profile.name.clone());
-
-    if matches!(
-        profile.network_mode,
-        NetworkMode::Inspected | NetworkMode::AllowlistOnly
-    ) {
-        for ca_target in SYSTEM_CA_BUNDLE_TARGETS {
-            bwrap_argv.extend([
-                "--ro-bind".to_owned(),
-                profile.ca_bundle_source.clone(),
-                (*ca_target).to_owned(),
-            ]);
-        }
-        let primary_ca_target = SYSTEM_CA_BUNDLE_TARGETS[0];
-        for key in [
-            "SSL_CERT_FILE",
-            "REQUESTS_CA_BUNDLE",
-            "NODE_EXTRA_CA_CERTS",
-            "CURL_CA_BUNDLE",
-            "DENO_CERT",
-        ] {
-            env_overrides.insert(key.to_owned(), primary_ca_target.to_owned());
-        }
-        env_overrides.insert("RUSTLS_NATIVE_CERTS".to_owned(), "1".to_owned());
-    }
-    env_overrides
-}
-
-fn apply_binary_masking(
-    profile: &CordonProfile,
-    extra_masked_binaries: &[String],
-    bwrap_argv: &mut Vec<String>,
-) -> Vec<String> {
-    let mut masked_set = BTreeSet::new();
-    for bin in &profile.denied_binaries {
-        masked_set.insert(bin.clone());
-    }
-    for bin in extra_masked_binaries {
-        masked_set.insert(bin.clone());
-    }
-    let masked_binaries: Vec<String> = masked_set.into_iter().collect();
-    for bin_path in &masked_binaries {
-        bwrap_argv.extend([
-            "--ro-bind".to_owned(),
-            "/dev/null".to_owned(),
-            bin_path.clone(),
-        ]);
-    }
-    masked_binaries
 }
 
 /// Compiles a deterministic [`SandboxLaunchPlan`] for the 5-gate isolation pipeline.
@@ -174,6 +121,7 @@ pub fn compile_launch_plan_with_masks(
         "/var/tmp".to_owned(),
         "--tmpfs".to_owned(),
         "/dev/shm".to_owned(),
+        "--clearenv".to_owned(),
     ];
 
     if profile.unshare_pid {
@@ -245,7 +193,7 @@ pub fn compile_launch_plan_with_masks(
         ]);
     }
 
-    let mut env_overrides = apply_ca_overlay(profile, &mut bwrap_argv);
+    let mut env_overrides = apply_ca_overlay(profile, canonical_home.as_ref(), &mut bwrap_argv);
     if profile.enable_build_scratch && profile.filesystem_mode == FilesystemMode::WorkspaceRw {
         env_overrides.insert(
             "TMPDIR".to_owned(),
@@ -284,6 +232,7 @@ pub fn compile_launch_plan_with_masks(
         netns_exec_argv,
         full_argv,
         masked_binaries,
+        masked_dirs: masked_dir_set.into_iter().collect(),
         env_overrides,
         gates_applied,
         network_mode: profile.network_mode,

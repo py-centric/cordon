@@ -12,14 +12,14 @@ scenarios:
         method: GET
         label: "cordon-health"
         assert:
-          - subject: status
+          - subject: http-code
             contains:
               - "200"
       - url: "http://127.0.0.1:8095/api/v1/profiles"
         method: GET
         label: "cordon-profiles"
         assert:
-          - subject: status
+          - subject: http-code
             contains:
               - "200"
 
