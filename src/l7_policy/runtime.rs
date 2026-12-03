@@ -147,7 +147,7 @@ pub fn build_l7_event(
         },
         host: input.host.to_owned(),
         method: input.method.to_owned(),
-        url: input.url.to_owned(),
+        url: crate::l7_policy::redact_url_for_audit(input.url),
         rule_id: input.rule_id.to_owned(),
         rule_version: RULES_VERSION,
         reason: input.reason.to_owned(),

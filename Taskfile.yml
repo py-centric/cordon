@@ -223,9 +223,16 @@ tasks:
       - bash scripts/package-dist.sh install-user
 
   deploy:rollback:
-    desc: 'Remove user-local Cordon wrapper symlinks cleanly'
+    desc: 'Restore the previous user-local Cordon binary, or remove it when no backup exists'
     cmds:
-      - rm -f ~/.local/bin/cordon
+      - |
+        if [ -x "$HOME/.local/bin/cordon.previous" ]; then
+          mv "$HOME/.local/bin/cordon.previous" "$HOME/.local/bin/cordon"
+          echo "restored $HOME/.local/bin/cordon from previous release"
+        else
+          rm -f "$HOME/.local/bin/cordon"
+          echo "no previous binary; removed $HOME/.local/bin/cordon"
+        fi
 
   package:tarball:
     desc: 'Package standalone Linux x86_64 release tarball + SHA256SUMS in dist/'
@@ -266,18 +273,26 @@ tasks:
     desc: 'Run zero-em-dash, supply-chain cargo deny/audit, and contract checks (ADR-L0-DX-07)'
     cmds:
       - task: validate-docs
-      - command -v cargo-deny >/dev/null 2>&1 && cargo deny check || echo "cargo-deny not installed; skipped"
-      - command -v cargo-audit >/dev/null 2>&1 && cargo audit || echo "cargo-audit not installed; skipped"
+      - |
+        command -v cargo-deny >/dev/null 2>&1 || { echo "cargo-deny is required; install it before release" >&2; exit 1; }
+        cargo deny check
+      - |
+        command -v cargo-audit >/dev/null 2>&1 || { echo "cargo-audit is required; install it before release" >&2; exit 1; }
+        cargo audit
 
   tea:
     desc: 'Execute Tea contract test suite against Cordon Control Plane (ADR-L0-DX-07)'
     cmds:
-      - command -v tea >/dev/null 2>&1 && tea run tests/tea/ --sut sut.yaml || task test:contract
+      - |
+        command -v tea >/dev/null 2>&1 || { echo "tea is required; install it before release" >&2; exit 1; }
+        TEA_DISABLE_SSRF=1 tea run tests/tea/cordon_api.tea --sut-config tests/tea/sut.yaml --parser local
 
   pummel:
-    desc: 'Run Pummel SLA load test dry-run/benchmark for Cordon Control Plane (ADR-L0-DX-07)'
+    desc: 'Validate and run the Pummel SLA scenario for Cordon Control Plane (ADR-L0-DX-07)'
     cmds:
-      - command -v pummel >/dev/null 2>&1 && pummel loadtests/control_plane.yaml --dry-run || echo "pummel binary not on PATH; validated loadtests/control_plane.yaml"
+      - |
+        command -v pummel >/dev/null 2>&1 || { echo "pummel is required; install it before release" >&2; exit 1; }
+        pummel loadtests/control_plane.yaml --dry-run
 
   cordon:
     desc: 'Self-verify Cordon sandbox compilation across all 9 canonical templates (ADR-L0-DX-07)'
@@ -291,8 +306,12 @@ tasks:
       - task: validate-docs
       - task: lint
       - task: test
+      - task: test:coverage
+      - bash scripts/check-file-size.sh
       - task: deploy:preflight
       - task: deploy:canary
       - task: audit
+      - task: tea
+      - task: pummel
 
 

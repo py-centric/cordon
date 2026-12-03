@@ -271,7 +271,10 @@ impl CordonControlPlane {
         };
 
         let mut details = BTreeMap::new();
-        details.insert("url".to_owned(), decision.url.clone());
+        details.insert(
+            "url".to_owned(),
+            crate::l7_policy::redact_url_for_audit(&decision.url),
+        );
         details.insert("method".to_owned(), decision.method.clone());
         details.insert("rule".to_owned(), decision.matched_rule.clone());
         details.insert(

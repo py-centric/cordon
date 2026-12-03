@@ -103,8 +103,7 @@ EOF
 run_gitleaks() {
   local scan_dir="$1"
   if ! command -v gitleaks >/dev/null 2>&1; then
-    log "gitleaks not found on PATH; secret scan skipped (install gitleaks before release)"
-    return 0
+    die "gitleaks is required for release hygiene; install it before running this check"
   fi
   local config git_mode
   config="$(mktemp "${TMPDIR:-/tmp}/cordon-gitleaks.XXXXXX.toml")"

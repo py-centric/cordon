@@ -325,6 +325,39 @@ impl L7PolicyEvaluatorPort for CordonPolicyEvaluator {
     }
 }
 
+/// Redacts URL userinfo, query strings and fragments before audit persistence.
+///
+/// Secret scanners inspect URL surfaces, so retaining the original query would copy a
+/// detected credential into logs and API event buffers. Scheme, host and path remain useful
+/// for incident review without preserving the sensitive value.
+#[must_use]
+pub fn redact_url_for_audit(url: &str) -> String {
+    let (prefix, rest) = url.split_once("://").unwrap_or(("", url));
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let authority = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let mut tail = &rest[authority_end..];
+    let had_query = tail.contains('?');
+    let had_fragment = tail.contains('#');
+    if let Some(idx) = tail.find(['?', '#']) {
+        tail = &tail[..idx];
+    }
+    let mut redacted = if prefix.is_empty() {
+        format!("{authority}{tail}")
+    } else {
+        format!("{prefix}://{authority}{tail}")
+    };
+    if had_query {
+        redacted.push_str("?redacted");
+    }
+    if had_fragment {
+        redacted.push_str("#redacted");
+    }
+    redacted
+}
+
 /// Normalizes a host for policy matching: strips IPv6 brackets and `:port`,
 /// trims trailing DNS dots, and lowercases (defeats `webhook.site.` bypasses).
 pub fn normalize_host(host: &str) -> String {

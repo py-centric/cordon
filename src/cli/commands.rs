@@ -347,6 +347,9 @@ pub enum Commands {
         /// Initial workspace directory.
         #[arg(short, long, value_hint = ValueHint::DirPath)]
         workspace: Option<PathBuf>,
+        /// Colour theme (`dark`, `light`, `high-contrast`, `monochrome`, `terminal`, `nord`, `solarized-dark`, `solarized-light`, `dracula`, `gruvbox-dark`, `gruvbox-light`).
+        #[arg(long)]
+        theme: Option<String>,
         /// Render a static non-interactive frame snapshot and exit immediately.
         #[arg(long)]
         snapshot: bool,

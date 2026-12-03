@@ -25,7 +25,9 @@ pub fn generate_network_setup_commands(profile: &CordonProfile) -> Vec<String> {
         format!("ip netns exec {ns} sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null"),
         format!("ip netns exec {ns} sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null"),
         "sysctl -w net.ipv4.ip_forward=1 >/dev/null".to_owned(),
-        "sysctl -w net.ipv4.conf.veth-host.route_localnet=1 >/dev/null".to_owned(),
+        // Host loopback must stay unreachable from the sandbox. REDIRECT/DNAT target the
+        // host-local veth address, so route_localnet is not required.
+        "sysctl -w net.ipv4.conf.veth-host.route_localnet=0 >/dev/null 2>&1 || true".to_owned(),
         // Transparent HTTP/HTTPS redirection to mitmproxy (FR-4.2)
         format!(
             "iptables -t nat -C PREROUTING -i veth-host -p tcp -m multiport --dports 80,443 -j REDIRECT --to-ports {port} 2>/dev/null || iptables -t nat -A PREROUTING -i veth-host -p tcp -m multiport --dports 80,443 -j REDIRECT --to-ports {port}"
@@ -71,6 +73,19 @@ pub fn generate_network_setup_commands(profile: &CordonProfile) -> Vec<String> {
         "ip6tables -C FORWARD -i veth-host -j DROP 2>/dev/null || ip6tables -A FORWARD -i veth-host -j DROP"
             .to_owned(),
     );
+
+    // Host INPUT boundary: the sandbox may reach only the L7 port and the host resolver.
+    // Without this, host-local services remain reachable even though FORWARD is closed.
+    for rule in [
+        "iptables -C INPUT -i veth-host -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || iptables -A INPUT -i veth-host -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT".to_owned(),
+        format!("iptables -C INPUT -i veth-host -p tcp --dport {port} -j ACCEPT 2>/dev/null || iptables -A INPUT -i veth-host -p tcp --dport {port} -j ACCEPT"),
+        "iptables -C INPUT -i veth-host -p udp --dport 53 -j ACCEPT 2>/dev/null || iptables -A INPUT -i veth-host -p udp --dport 53 -j ACCEPT".to_owned(),
+        "iptables -C INPUT -i veth-host -p tcp --dport 53 -j ACCEPT 2>/dev/null || iptables -A INPUT -i veth-host -p tcp --dport 53 -j ACCEPT".to_owned(),
+        "iptables -C INPUT -i veth-host -j DROP 2>/dev/null || iptables -A INPUT -i veth-host -j DROP".to_owned(),
+        "ip6tables -C INPUT -i veth-host -j DROP 2>/dev/null || ip6tables -A INPUT -i veth-host -j DROP".to_owned(),
+    ] {
+        cmds.push(rule);
+    }
 
     cmds
 }

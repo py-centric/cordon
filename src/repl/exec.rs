@@ -2,7 +2,6 @@
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::Result;
 
@@ -10,7 +9,7 @@ use crate::config::{CordonEnvironmentConfig, expand_tilde};
 use crate::groups::{list_command_groups, list_directory_groups};
 use crate::plugins::{list_available_plugins, resolve_plugin};
 use crate::repl_editor::{reset_terminal_after_child, sanitize_terminal_text};
-use crate::sandbox::prepare_live_execution_argv;
+use crate::sandbox::{prepare_live_execution_argv, sanitized_command};
 
 use super::{ReplNetMode, ReplSession, ts};
 
@@ -352,13 +351,11 @@ pub(super) fn execute_repl_sandbox_cmd<W: Write>(
                 let interactive_tty =
                     std::io::stdout().is_terminal() && std::io::stdin().is_terminal();
                 let spawn_result = if interactive_tty {
-                    Command::new(program)
-                        .args(prog_args)
+                    sanitized_command(program, prog_args)
                         .status()
                         .map(|status| status.code().unwrap_or(1))
                 } else {
-                    Command::new(program)
-                        .args(prog_args)
+                    sanitized_command(program, prog_args)
                         .output()
                         .map(|output| {
                             let stdout_text = String::from_utf8_lossy(&output.stdout);

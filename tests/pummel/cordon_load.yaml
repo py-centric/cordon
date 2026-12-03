@@ -6,28 +6,53 @@ execution:
 
 scenarios:
   cordon-control-plane:
-    default-address: http://127.0.0.1:8787
     requests:
-      - url: /health/liveness
+      - url: http://127.0.0.1:8787/health/liveness
         method: GET
-      - url: /openapi.json
+        label: cordon-liveness
+        assert:
+          - subject: http-code
+            contains: ["200"]
+      - url: http://127.0.0.1:8787/openapi.json
         method: GET
-      - url: /api/v1/profiles
+        label: cordon-openapi
+        assert:
+          - subject: http-code
+            contains: ["200"]
+      - url: http://127.0.0.1:8787/api/v1/profiles
         method: GET
-      - url: /api/v1/compile
+        label: cordon-profiles
+        assert:
+          - subject: http-code
+            contains: ["200"]
+      - url: http://127.0.0.1:8787/api/v1/compile
         method: POST
+        label: cordon-compile
         headers:
           Content-Type: application/json
-        body: '{"profile":"ai-agent","command":["/bin/true"]}'
-      - url: /api/v1/evaluate-l7
+        body: '{"profile":"ai-agent","workspace":".","command":["/bin/true"]}'
+        assert:
+          - subject: http-code
+            contains: ["200"]
+      - url: http://127.0.0.1:8787/api/v1/evaluate-l7
         method: POST
+        label: cordon-evaluate-l7
         headers:
           Content-Type: application/json
         body: '{"profile":"ai-agent","url":"https://api.github.com/repos","method":"GET"}'
+        assert:
+          - subject: http-code
+            contains: ["200"]
 
 reporting:
   - module: passfail
-    criteria:
-      - p95>200ms, stop as failed
-      - p99>500ms, stop as failed
-      - fail>0%, stop as failed
+    sla:
+      - metric: p95-response-time
+        threshold: 200.0
+        action: stop
+      - metric: p99-response-time
+        threshold: 500.0
+        action: stop
+      - metric: fail-rate
+        threshold: 0.0
+        action: stop

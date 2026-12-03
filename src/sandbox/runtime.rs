@@ -145,6 +145,15 @@ pub fn prepare_live_execution_argv_with_runtime(
             continue;
         }
 
+        if token == "--tmpfs"
+            && idx + 1 < raw.len()
+            && plan.masked_dirs.iter().any(|dir| dir == &raw[idx + 1])
+        {
+            // Declarative masks are re-emitted after runtime agent-state binds below.
+            idx += 2;
+            continue;
+        }
+
         if token == "--setenv" && idx + 2 < raw.len() {
             let key = &raw[idx + 1];
             let val = &raw[idx + 2];
@@ -171,13 +180,16 @@ pub fn prepare_live_execution_argv_with_runtime(
             if fail_closed_net && !filtered_bwrap.iter().any(|a| a == "--unshare-net") {
                 filtered_bwrap.push("--unshare-net".to_owned());
             }
-            emit_socket_masks(&mut filtered_bwrap, &mut seen_null_masks, xdg_runtime_dir);
             emit_home_secret_and_agent_mounts(
                 &mut filtered_bwrap,
                 &mut seen_null_masks,
                 has_home_tmpfs,
                 plan.workload_kind,
             );
+            emit_socket_masks(&mut filtered_bwrap, &mut seen_null_masks, xdg_runtime_dir);
+            for masked_dir in &plan.masked_dirs {
+                filtered_bwrap.extend(["--tmpfs".to_owned(), masked_dir.clone()]);
+            }
         }
 
         filtered_bwrap.push(token.clone());
@@ -206,43 +218,8 @@ fn emit_home_secret_and_agent_mounts(
     let Ok(home) = std::env::var("HOME") else {
         return;
     };
-    for secret_rel in [
-        ".ssh",
-        ".gnupg",
-        ".aws",
-        ".kube",
-        ".config/gcloud",
-        ".azure",
-    ] {
-        let secret_dir = format!("{home}/{secret_rel}");
-        if let Ok(canon_dir) = std::fs::canonicalize(&secret_dir)
-            && canon_dir.is_dir()
-        {
-            filtered_bwrap.extend([
-                "--tmpfs".to_owned(),
-                canon_dir.to_string_lossy().into_owned(),
-            ]);
-        }
-    }
-    for secret_file_rel in [
-        ".docker/config.json",
-        ".npmrc",
-        ".pypirc",
-        ".cargo/credentials.toml",
-        ".netrc",
-        ".mitmproxy/mitmproxy-ca.pem",
-        ".mitmproxy/mitmproxy-ca.p12",
-    ] {
-        let secret_file = format!("{home}/{secret_file_rel}");
-        if let Ok(canon_file) = std::fs::canonicalize(&secret_file)
-            && canon_file.is_file()
-        {
-            let canon_str = canon_file.to_string_lossy().into_owned();
-            if seen_null_masks.insert(canon_str.clone()) {
-                filtered_bwrap.extend(["--ro-bind".to_owned(), "/dev/null".to_owned(), canon_str]);
-            }
-        }
-    }
+    // Writable agent state must be emitted before the mask overlays below so a
+    // broad MASK_DIR or secret subtree can never be re-exposed by a later bind.
     if workload_kind == WorkloadKind::AiAgent {
         for agent_rel in [
             ".config/opencode",
@@ -257,6 +234,47 @@ fn emit_home_secret_and_agent_mounts(
             {
                 let canon_str = canon_dir.to_string_lossy().into_owned();
                 filtered_bwrap.extend(["--bind".to_owned(), canon_str.clone(), canon_str]);
+            }
+        }
+    }
+    for secret_rel in [
+        ".ssh",
+        ".gnupg",
+        ".aws",
+        ".kube",
+        ".config/gcloud",
+        ".azure",
+        ".config/gh",
+        ".mozilla",
+    ] {
+        let secret_dir = format!("{home}/{secret_rel}");
+        if let Ok(canon_dir) = std::fs::canonicalize(&secret_dir)
+            && canon_dir.is_dir()
+        {
+            filtered_bwrap.extend([
+                "--tmpfs".to_owned(),
+                canon_dir.to_string_lossy().into_owned(),
+            ]);
+        }
+    }
+    for secret_file_rel in [
+        ".docker/config.json",
+        ".git-credentials",
+        ".npmrc",
+        ".pypirc",
+        ".cargo/credentials.toml",
+        ".netrc",
+        ".config/gh/hosts.yml",
+        ".mitmproxy/mitmproxy-ca.pem",
+        ".mitmproxy/mitmproxy-ca.p12",
+    ] {
+        let secret_file = format!("{home}/{secret_file_rel}");
+        if let Ok(canon_file) = std::fs::canonicalize(&secret_file)
+            && canon_file.is_file()
+        {
+            let canon_str = canon_file.to_string_lossy().into_owned();
+            if seen_null_masks.insert(canon_str.clone()) {
+                filtered_bwrap.extend(["--ro-bind".to_owned(), "/dev/null".to_owned(), canon_str]);
             }
         }
     }

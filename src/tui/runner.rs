@@ -2,7 +2,6 @@
 
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use crossterm::event::{self, Event};
@@ -24,71 +23,113 @@ use crate::ports::{AuditSinkPort, ProfileCatalogPort};
 use crate::profiles::BuiltinProfileCatalog;
 use crate::repl::{ReplNetMode, ReplSession, run_interactive_repl};
 use crate::repl_editor::reset_terminal_after_child;
-use crate::sandbox::prepare_live_execution_argv;
+use crate::sandbox::{prepare_live_execution_argv, sanitized_command};
 
 use super::input::handle_tui_key_event;
+use super::launch::{inject_shell_prompt, sandbox_shell_argv};
 use super::view::draw_interactive_tui;
-use super::{TuiApp, TuiLaunchAction, ts};
+use super::{TuiApp, TuiLaunchAction, TuiTheme, ts};
+
+/// Restores terminal modes even if the event loop panics.
+struct TerminalRestoreGuard;
+
+impl Drop for TerminalRestoreGuard {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), LeaveAlternateScreen);
+    }
+}
+
+struct PreparedLaunch {
+    live_argv: Vec<String>,
+    notice: Option<String>,
+    label: String,
+    profile: String,
+    workspace: String,
+}
+
+fn prepare_action_launch(
+    app: &TuiApp,
+    action: &TuiLaunchAction,
+) -> Result<PreparedLaunch, CordonError> {
+    let (command, label) = match action {
+        TuiLaunchAction::SandboxShell => (sandbox_shell_argv(), "sandbox shell".to_owned()),
+        TuiLaunchAction::CustomCommand(argv) => (argv.clone(), argv.join(" ")),
+        TuiLaunchAction::RunSelectedConfig => (
+            Vec::new(),
+            app.active_config_path().map_or_else(
+                || app.active_profile_name().to_owned(),
+                |path| path.display().to_string(),
+            ),
+        ),
+        TuiLaunchAction::InteractiveRepl => {
+            return Err(CordonError::InvalidInput(
+                "interactive REPL is launched without a Bubblewrap action".to_owned(),
+            ));
+        }
+    };
+    let (_, mut plan) = app.compile_active_plan(&command)?;
+    if matches!(action, TuiLaunchAction::SandboxShell) {
+        let profile = plan.profile_name.clone();
+        inject_shell_prompt(&mut plan, &profile);
+    }
+    let (live_argv, notice) = prepare_live_execution_argv(
+        &plan,
+        app.net_mode == ReplNetMode::Airgap,
+        app.net_mode == ReplNetMode::Direct,
+    );
+    Ok(PreparedLaunch {
+        live_argv,
+        notice,
+        label,
+        profile: plan.profile_name,
+        workspace: plan.canonical_workspace.to_string(),
+    })
+}
+
+fn launch_outcome(
+    action: &TuiLaunchAction,
+    prepared: &PreparedLaunch,
+    code: i32,
+) -> (String, &'static str, String, bool) {
+    match action {
+        TuiLaunchAction::SandboxShell => (
+            format!("shell ({}) -> exit {code}", prepared.profile),
+            "TUI_SANDBOX_SHELL",
+            format!("Sandbox shell exited with status {code}."),
+            code != 0,
+        ),
+        TuiLaunchAction::CustomCommand(_) => (
+            format!("cmd '{}' -> exit {code}", prepared.label),
+            "TUI_CUSTOM_COMMAND",
+            format!(
+                "Command '{}' exited with status {code}.",
+                ts(&prepared.label)
+            ),
+            true,
+        ),
+        _ => (
+            format!("config '{}' -> exit {code}", prepared.label),
+            "TUI_CONFIG_LAUNCH",
+            format!(
+                "Session '{}' exited with status {code}.",
+                ts(&prepared.label)
+            ),
+            true,
+        ),
+    }
+}
 
 fn execute_pending_launch(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut TuiApp,
-    action: TuiLaunchAction,
+    action: &TuiLaunchAction,
 ) -> Result<(), CordonError> {
     let _ = disable_raw_mode();
     let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
     let _ = terminal.show_cursor();
 
     let result = match action {
-        TuiLaunchAction::SandboxShell => {
-            let shell_bin = if Path::new("/bin/bash").exists() {
-                vec!["/bin/bash".to_owned(), "--norc".to_owned()]
-            } else {
-                vec!["/bin/sh".to_owned()]
-            };
-            match app.compile_active_plan(&shell_bin) {
-                Ok((_, mut plan)) => {
-                    let ps1 = format!("[cordon:{}:\\W]\\$ ", plan.profile_name);
-                    if let Some(pos) = plan.bwrap_argv.iter().position(|a| a == "--chdir") {
-                        plan.bwrap_argv.insert(pos, ps1);
-                        plan.bwrap_argv.insert(pos, "PS1".to_owned());
-                        plan.bwrap_argv.insert(pos, "--setenv".to_owned());
-                    }
-                    let force_offline = app.net_mode == ReplNetMode::Airgap;
-                    let force_host_net = app.net_mode == ReplNetMode::Direct;
-                    let (live_argv, notice) =
-                        prepare_live_execution_argv(&plan, force_offline, force_host_net);
-                    println!(
-                        "\x1b[1;36m[cordon-tui]\x1b[0m Launching sandboxed shell (profile: \x1b[1;33m{}\x1b[0m, workspace: \x1b[32m{}\x1b[0m). Type \x1b[1;32mexit\x1b[0m to return to Cordon TUI.",
-                        ts(&plan.profile_name),
-                        ts(&plan.canonical_workspace.to_string())
-                    );
-                    if let Some(ref msg) = notice {
-                        println!("\x1b[33m[cordon-tui] Notice: {}\x1b[0m", ts(msg));
-                    }
-                    if let Some((prog, args)) = live_argv.split_first() {
-                        let status = Command::new(prog).args(args).status()?;
-                        reset_terminal_after_child(&mut io::stdout())?;
-                        let code = status.code().unwrap_or(1);
-                        app.record_event(
-                            if code == 0 {
-                                Verdict::Allow
-                            } else {
-                                Verdict::Block
-                            },
-                            &format!("shell ({}) -> exit {code}", plan.profile_name),
-                            "TUI_SANDBOX_SHELL",
-                        );
-                        app.status_message = format!("Sandbox shell exited with status {code}.");
-                        if code != 0 {
-                            wait_for_enter_to_resume();
-                        }
-                    }
-                    Ok(())
-                }
-                Err(e) => Err(e),
-            }
-        }
         TuiLaunchAction::InteractiveRepl => {
             let cfg_opt = app.active_config_path().map(Path::to_path_buf);
             match ReplSession::new(
@@ -125,80 +166,49 @@ fn execute_pending_launch(
                 Err(e) => Err(CordonError::InvalidInput(e.to_string())),
             }
         }
-        TuiLaunchAction::CustomCommand(argv) => match app.compile_active_plan(&argv) {
-            Ok((_, plan)) => {
-                let force_offline = app.net_mode == ReplNetMode::Airgap;
-                let force_host_net = app.net_mode == ReplNetMode::Direct;
-                let (live_argv, notice) =
-                    prepare_live_execution_argv(&plan, force_offline, force_host_net);
-                println!(
+        TuiLaunchAction::SandboxShell
+        | TuiLaunchAction::CustomCommand(_)
+        | TuiLaunchAction::RunSelectedConfig => {
+            let prepared = prepare_action_launch(app, action)?;
+            match action {
+                TuiLaunchAction::SandboxShell => println!(
+                    "\x1b[1;36m[cordon-tui]\x1b[0m Launching sandboxed shell (profile: \x1b[1;33m{}\x1b[0m, workspace: \x1b[32m{}\x1b[0m). Type \x1b[1;32mexit\x1b[0m to return to Cordon TUI.",
+                    ts(&prepared.profile),
+                    ts(&prepared.workspace)
+                ),
+                TuiLaunchAction::CustomCommand(_) => println!(
                     "\x1b[1;36m[cordon-tui]\x1b[0m Running command in sandbox: \x1b[1;32m{}\x1b[0m",
-                    ts(&argv.join(" "))
-                );
-                if let Some(ref msg) = notice {
-                    println!("\x1b[33m[cordon-tui] Notice: {}\x1b[0m", ts(msg));
-                }
-                if let Some((prog, args)) = live_argv.split_first() {
-                    let status = Command::new(prog).args(args).status()?;
-                    reset_terminal_after_child(&mut io::stdout())?;
-                    let code = status.code().unwrap_or(1);
-                    app.record_event(
-                        if code == 0 {
-                            Verdict::Allow
-                        } else {
-                            Verdict::Block
-                        },
-                        &format!("cmd '{}' -> exit {code}", argv.join(" ")),
-                        "TUI_CUSTOM_COMMAND",
-                    );
-                    app.status_message = format!(
-                        "Command '{}' exited with status {code}.",
-                        ts(&argv.join(" "))
-                    );
-                    wait_for_enter_to_resume();
-                }
-                Ok(())
-            }
-            Err(e) => Err(e),
-        },
-        TuiLaunchAction::RunSelectedConfig => match app.compile_active_plan(&[]) {
-            Ok((_, plan)) => {
-                let force_offline = app.net_mode == ReplNetMode::Airgap;
-                let force_host_net = app.net_mode == ReplNetMode::Direct;
-                let (live_argv, notice) =
-                    prepare_live_execution_argv(&plan, force_offline, force_host_net);
-                let label = app.active_config_path().map_or_else(
-                    || app.active_profile_name().to_owned(),
-                    |p| p.display().to_string(),
-                );
-                println!(
+                    ts(&prepared.label)
+                ),
+                _ => println!(
                     "\x1b[1;36m[cordon-tui]\x1b[0m Launching target '{}' inside Cordon sandbox...",
-                    ts(&label)
+                    ts(&prepared.label)
+                ),
+            }
+            if let Some(ref msg) = prepared.notice {
+                println!("\x1b[33m[cordon-tui] Notice: {}\x1b[0m", ts(msg));
+            }
+            if let Some((prog, args)) = prepared.live_argv.split_first() {
+                let status = sanitized_command(prog, args).status()?;
+                reset_terminal_after_child(&mut io::stdout())?;
+                let code = status.code().unwrap_or(1);
+                let (subject, event, message, wait) = launch_outcome(action, &prepared, code);
+                app.record_event(
+                    if code == 0 {
+                        Verdict::Allow
+                    } else {
+                        Verdict::Block
+                    },
+                    &subject,
+                    event,
                 );
-                if let Some(ref msg) = notice {
-                    println!("\x1b[33m[cordon-tui] Notice: {}\x1b[0m", ts(msg));
-                }
-                if let Some((prog, args)) = live_argv.split_first() {
-                    let status = Command::new(prog).args(args).status()?;
-                    reset_terminal_after_child(&mut io::stdout())?;
-                    let code = status.code().unwrap_or(1);
-                    app.record_event(
-                        if code == 0 {
-                            Verdict::Allow
-                        } else {
-                            Verdict::Block
-                        },
-                        &format!("config '{label}' -> exit {code}"),
-                        "TUI_CONFIG_LAUNCH",
-                    );
-                    app.status_message =
-                        format!("Session '{}' exited with status {code}.", ts(&label));
+                app.status_message = message;
+                if wait {
                     wait_for_enter_to_resume();
                 }
-                Ok(())
             }
-            Err(e) => Err(e),
-        },
+            Ok(())
+        }
     };
 
     if let Err(ref err) = result {
@@ -228,6 +238,7 @@ fn wait_for_enter_to_resume() {
 pub fn run_interactive_tui(
     initial_profile: &str,
     workspace: Option<PathBuf>,
+    theme: Option<&str>,
 ) -> Result<i32, CordonError> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -246,14 +257,15 @@ pub fn run_interactive_tui(
         }
     };
 
-    let mut app = TuiApp::new(initial_profile, workspace);
+    let _restore = TerminalRestoreGuard;
+    let mut app = TuiApp::new(initial_profile, workspace).with_theme(TuiTheme::resolve(theme));
 
     let loop_res = (|| -> Result<(), CordonError> {
         loop {
             terminal.draw(|frame| draw_interactive_tui(frame, &app))?;
 
             if let Some(action) = app.pending_launch.take() {
-                execute_pending_launch(&mut terminal, &mut app, action)?;
+                execute_pending_launch(&mut terminal, &mut app, &action)?;
                 continue;
             }
 
@@ -382,15 +394,4 @@ pub fn render_tui_snapshot(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::render_tui_snapshot;
-    use crate::api::CordonControlPlane;
-
-    #[test]
-    fn render_tui_snapshot_produces_header_and_footer() {
-        let plane = CordonControlPlane::new();
-        let snap = render_tui_snapshot(&plane, 120, 36).unwrap_or_else(|e| panic!("snapshot: {e}"));
-        assert!(snap.contains("Developed by PyCentric"));
-        assert!(snap.contains("Recent Audit Telemetry"));
-    }
-}
+mod tests;

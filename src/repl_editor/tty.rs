@@ -143,3 +143,83 @@ fn render_editor_frame<W: Write>(
     crossterm::queue!(out, cursor::MoveToColumn(target_col))?;
     out.flush()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    fn config<'a>(
+        prompt: &'a str,
+        history: &'a HistoryStore,
+        valid: &'a BTreeSet<String>,
+        candidates: &'a [String],
+    ) -> LineEditorRenderConfig<'a> {
+        LineEditorRenderConfig {
+            prompt_display: prompt,
+            prompt_visible_chars: 4,
+            history,
+            enable_syntax_highlight: true,
+            enable_fish_autosuggest: true,
+            valid_commands: valid,
+            completion_candidates: candidates,
+        }
+    }
+
+    #[test]
+    fn non_tty_stdin_returns_none_without_entering_raw_mode() {
+        let history = HistoryStore::new(None);
+        let valid = BTreeSet::new();
+        let candidates: Vec<String> = Vec::new();
+        let cfg = config("> ", &history, &valid, &candidates);
+        let mut out = Vec::new();
+        assert_eq!(
+            read_interactive_tty_line(&mut out, &cfg).unwrap_or(None),
+            None
+        );
+    }
+
+    #[test]
+    fn frame_renderer_covers_plain_highlighted_ghost_and_reverse_search_modes() {
+        let history = HistoryStore::new(None);
+        let mut valid = BTreeSet::new();
+        valid.insert("help".to_owned());
+        let candidates = vec!["help".to_owned()];
+        let mut state = LineEditorState::new();
+        state.buffer = "he".to_owned();
+        state.cursor = 2;
+
+        let mut cfg = config("> ", &history, &valid, &candidates);
+        let mut out = Vec::new();
+        render_editor_frame(&mut out, &cfg, &state, Some("lp")).unwrap_or_else(|e| panic!("{e}"));
+        assert!(String::from_utf8_lossy(&out).contains("he"));
+
+        cfg.enable_syntax_highlight = false;
+        let mut out = Vec::new();
+        render_editor_frame(&mut out, &cfg, &state, Some("lp")).unwrap_or_else(|e| panic!("{e}"));
+        assert!(String::from_utf8_lossy(&out).contains("lp"));
+
+        let mut out = Vec::new();
+        render_editor_frame(&mut out, &cfg, &state, None).unwrap_or_else(|e| panic!("{e}"));
+        assert!(String::from_utf8_lossy(&out).contains("he"));
+
+        state.reverse_search_active = true;
+        state.reverse_search_query = "he".to_owned();
+        let mut out = Vec::new();
+        render_editor_frame(&mut out, &cfg, &state, None).unwrap_or_else(|e| panic!("{e}"));
+        assert!(String::from_utf8_lossy(&out).contains("reverse-i-search"));
+
+        state.reverse_search_query = "no-match".to_owned();
+        let mut out = Vec::new();
+        render_editor_frame(&mut out, &cfg, &state, None).unwrap_or_else(|e| panic!("{e}"));
+        assert!(String::from_utf8_lossy(&out).contains("no-match"));
+
+        state.reverse_search_active = false;
+        cfg.enable_syntax_highlight = true;
+        cfg.prompt_visible_chars = 10_000;
+        let mut out = Vec::new();
+        render_editor_frame(&mut out, &cfg, &state, Some("p")).unwrap_or_else(|e| panic!("{e}"));
+        assert_ne!(out, Vec::<u8>::new());
+    }
+}

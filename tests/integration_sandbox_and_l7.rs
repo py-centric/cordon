@@ -176,7 +176,9 @@ fn test_network_namespace_and_iptables_commands() {
     let cmds = generate_network_setup_commands(&profile);
     let joined = cmds.join("\n");
     assert!(joined.contains("ip netns add agent-net"));
-    assert!(joined.contains("sysctl -w net.ipv4.conf.veth-host.route_localnet=1"));
+    assert!(joined.contains("sysctl -w net.ipv4.conf.veth-host.route_localnet=0"));
+    assert!(joined.contains("iptables -C INPUT -i veth-host"));
+    assert!(joined.contains("iptables -C INPUT -i veth-host -j DROP"));
     assert!(joined.contains("--dports 80,443 -j REDIRECT --to-ports 8080"));
     assert!(joined.contains("--dport 53 -j DNAT --to-destination 10.200.1.1:53"));
     assert!(joined.contains("--dport 443 -j REJECT --reject-with icmp-port-unreachable"));

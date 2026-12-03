@@ -9,19 +9,21 @@
 # ==============================================================================
 set -euo pipefail
 
-VERSION="1.0.0"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "${ROOT_DIR}/Cargo.toml" | head -1)"
+if [[ -z "${VERSION}" ]]; then
+    echo "[cordon-package] ERROR: could not derive package version from Cargo.toml" >&2
+    exit 1
+fi
 PKG_NAME="pycentric-cordon"
 ARCH="x86_64"
 DEB_ARCH="amd64"
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist"
 STAGE_DIR="${DIST_DIR}/stage-${PKG_NAME}-${VERSION}"
 
 ensure_release_binary() {
-    if [[ ! -x "${ROOT_DIR}/target/release/cordon" ]]; then
-        echo "[cordon-package] Building release binary target/release/cordon..."
-        (cd "${ROOT_DIR}" && cargo build --release --offline)
-    fi
+    echo "[cordon-package] Building release binary from the current checkout (v${VERSION})..."
+    (cd "${ROOT_DIR}" && cargo build --release --offline --locked)
 }
 
 ensure_completions() {
@@ -67,7 +69,9 @@ build_tarball() {
     install -m 0644 "${ROOT_DIR}/SECURITY.md" "${STAGE_DIR}/SECURITY.md"
     # AGPL section 6/13 source offer and DEP-5 copyright metadata ship with every
     # branded payload (LICENSE-PYCENTRIC.md Part B section 2).
-    install -m 0644 "${ROOT_DIR}/packaging/SOURCE_OFFER.txt" "${STAGE_DIR}/SOURCE_OFFER.txt"
+    sed "s/^Version: .*/Version: ${VERSION}/; s/v1\.0\.0/v${VERSION}/g" \
+        "${ROOT_DIR}/packaging/SOURCE_OFFER.txt" > "${STAGE_DIR}/SOURCE_OFFER.txt"
+    chmod 0644 "${STAGE_DIR}/SOURCE_OFFER.txt"
     install -m 0644 "${ROOT_DIR}/packaging/deb/copyright" "${STAGE_DIR}/docs/copyright"
     if [[ -f "${ROOT_DIR}/docs/OPERATIONS_AND_WORKLOAD_GUIDE.md" ]]; then
         install -m 0644 "${ROOT_DIR}/docs/OPERATIONS_AND_WORKLOAD_GUIDE.md" "${STAGE_DIR}/docs/"
@@ -90,6 +94,13 @@ install -m 0755 "${HERE}/bin/agent-shell" "${PREFIX}/bin/agent-shell"
 echo "[cordon-install] Installing starter Cordonfile configs to ${SYSCONFDIR}/cordon/configs..."
 install -d "${SYSCONFDIR}/cordon/configs"
 install -m 0644 "${HERE}/configs/"* "${SYSCONFDIR}/cordon/configs/"
+
+echo "[cordon-install] Installing network, AppArmor, sudoers, and systemd assets..."
+install -d "${PREFIX}/lib/cordon" "${SYSCONFDIR}/apparmor.d" "${SYSCONFDIR}/systemd/system"
+install -m 0755 "${HERE}/deploy/net/setup-sandbox-net.sh" "${PREFIX}/lib/cordon/setup-sandbox-net.sh"
+install -m 0644 "${HERE}/deploy/apparmor/usr.local.bin.agent-shell" "${SYSCONFDIR}/apparmor.d/usr.local.bin.agent-shell"
+install -m 0644 "${HERE}/deploy/cordon.sudoers" "${PREFIX}/lib/cordon/cordon.sudoers"
+install -m 0644 "${HERE}/systemd/"*.service "${SYSCONFDIR}/systemd/system/"
 
 echo "[cordon-install] Installing Bash, Zsh, and Fish completions to ${DATADIR}..."
 install -d "${DATADIR}/bash-completion/completions"
@@ -132,8 +143,12 @@ build_deb() {
     mkdir -p "${deb_root}/etc/apparmor.d"
     mkdir -p "${deb_root}/lib/systemd/system"
 
-    install -m 0644 "${ROOT_DIR}/packaging/deb/control" "${deb_root}/DEBIAN/control"
+    sed "s/^Version: .*/Version: ${VERSION}/" "${ROOT_DIR}/packaging/deb/control" \
+        > "${deb_root}/DEBIAN/control"
+    chmod 0644 "${deb_root}/DEBIAN/control"
     install -m 0755 "${ROOT_DIR}/packaging/deb/postinst" "${deb_root}/DEBIAN/postinst"
+    install -m 0755 "${ROOT_DIR}/packaging/deb/prerm" "${deb_root}/DEBIAN/prerm"
+    install -m 0755 "${ROOT_DIR}/packaging/deb/postrm" "${deb_root}/DEBIAN/postrm"
     install -m 0755 "${ROOT_DIR}/target/release/cordon" "${deb_root}/usr/bin/cordon"
     install -m 0755 "${ROOT_DIR}/deploy/bin/agent-sandbox" "${deb_root}/usr/bin/agent-sandbox"
     install -m 0755 "${ROOT_DIR}/deploy/bin/agent-shell" "${deb_root}/usr/bin/agent-shell"
@@ -153,7 +168,9 @@ build_deb() {
     install -m 0644 "${ROOT_DIR}/LICENSE-PYCENTRIC.md" "${deb_root}/usr/share/doc/${PKG_NAME}/LICENSE-PYCENTRIC.md"
     install -m 0644 "${ROOT_DIR}/NOTICE.md" "${deb_root}/usr/share/doc/${PKG_NAME}/NOTICE.md"
     install -m 0644 "${ROOT_DIR}/SECURITY.md" "${deb_root}/usr/share/doc/${PKG_NAME}/SECURITY.md"
-    install -m 0644 "${ROOT_DIR}/packaging/SOURCE_OFFER.txt" "${deb_root}/usr/share/doc/${PKG_NAME}/SOURCE_OFFER.txt"
+    sed "s/^Version: .*/Version: ${VERSION}/; s/v1\.0\.0/v${VERSION}/g" \
+        "${ROOT_DIR}/packaging/SOURCE_OFFER.txt" > "${deb_root}/usr/share/doc/${PKG_NAME}/SOURCE_OFFER.txt"
+    chmod 0644 "${deb_root}/usr/share/doc/${PKG_NAME}/SOURCE_OFFER.txt"
 
     local deb_out="${DIST_DIR}/${PKG_NAME}_${VERSION}_${DEB_ARCH}.deb"
     if command -v dpkg-deb >/dev/null 2>&1; then
@@ -195,6 +212,9 @@ install_user() {
     local zsh_zfunc="${dest_home}/.zfunc"
     local fish_comp="${dest_home}/.config/fish/completions"
     mkdir -p "${user_bin}" "${user_cfg}" "${bash_comp}" "${zsh_comp}" "${zsh_zfunc}" "${fish_comp}"
+    if [[ -x "${user_bin}/cordon" ]]; then
+        install -m 0755 "${user_bin}/cordon" "${user_bin}/cordon.previous"
+    fi
     install -m 0755 "${ROOT_DIR}/target/release/cordon" "${user_bin}/cordon"
     install -m 0644 "${ROOT_DIR}/configs/"* "${user_cfg}/"
     install -m 0644 "${ROOT_DIR}/packaging/completions/cordon.bash" "${bash_comp}/cordon"

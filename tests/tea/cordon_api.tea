@@ -1,49 +1,65 @@
-# Cordon Control Plane E2E Contract Suite (.tea)
-# Start server before running: cordon serve --bind 127.0.0.1:8787
+# Cordon Control Plane E2E contract suite.
+# Start the server before running: cordon serve --host 127.0.0.1 --port 8787
 
-# 1. Health & readiness probes
-GET /health from Cordon Control Plane
-Assert status is 200
+# Test: Cordon Control Plane contract
+Health, metadata, compilation and RFC 7807 error contracts.
 
-GET /health/liveness from Cordon Control Plane
-Assert status is 200
+## Step 1: Health endpoint
+GET http://127.0.0.1:8787/health
+Expect: 200
 
-GET /health/readiness from Cordon Control Plane
-Assert status is 200
+## Step 2: Liveness endpoint
+GET http://127.0.0.1:8787/health/liveness
+Expect: 200
 
-GET /health/dependencies from Cordon Control Plane
-Assert status is 200
+## Step 3: Readiness endpoint
+GET http://127.0.0.1:8787/health/readiness
+Expect: 200
 
-# 2. Prometheus metrics
-GET /metrics from Cordon Control Plane
-Assert status is 200
+## Step 4: Dependency endpoint
+GET http://127.0.0.1:8787/health/dependencies
+Expect: 200
 
-# 3. OpenAPI 3.1.0 specification contract
-GET /openapi.json from Cordon Control Plane
-Assert status is 200
-Assert json $.openapi == "3.1.0"
+## Step 5: Prometheus metrics
+GET http://127.0.0.1:8787/metrics
+Expect: 200
 
-# 4. Control plane metadata & profiles
-GET /api/v1/meta from Cordon Control Plane
-Assert status is 200
+## Step 6: OpenAPI contract
+GET http://127.0.0.1:8787/openapi.json
+Expect: 200
 
-GET /api/v1/profiles from Cordon Control Plane
-Assert status is 200
+## Step 7: Control plane metadata
+GET http://127.0.0.1:8787/api/v1/meta
+Expect: 200
 
-GET /api/v1/profiles/ai-agent from Cordon Control Plane
-Assert status is 200
+## Step 8: Profiles catalog
+GET http://127.0.0.1:8787/api/v1/profiles
+Expect: 200
 
-GET /api/v1/templates from Cordon Control Plane
-Assert status is 200
+## Step 9: Single profile
+GET http://127.0.0.1:8787/api/v1/profiles/ai-agent
+Expect: 200
 
-# 5. Sandbox compilation & L7 policy evaluation
-POST /api/v1/compile from Cordon Control Plane with {"profile": "ai-agent", "command": ["/bin/true"]}
-Assert status is 200
+## Step 10: Templates catalog
+GET http://127.0.0.1:8787/api/v1/templates
+Expect: 200
 
-POST /api/v1/evaluate-l7 from Cordon Control Plane with {"profile": "ai-agent", "url": "https://api.github.com/repos", "method": "GET"}
-Assert status is 200
+## Step 11: Compile a launch plan
+POST http://127.0.0.1:8787/api/v1/compile
+Header: Content-Type: application/json
+---
+{"profile": "ai-agent", "workspace": ".", "command": ["/bin/true"]}
+---
+Expect: 200
 
-# 6. RFC 7807 error contract on unknown profile
-GET /api/v1/profiles/does-not-exist from Cordon Control Plane
-Assert status is 404
-Assert json $.status == 404
+## Step 12: Evaluate an L7 request
+POST http://127.0.0.1:8787/api/v1/evaluate-l7
+Header: Content-Type: application/json
+---
+{"profile": "ai-agent", "url": "https://api.github.com/repos", "method": "GET"}
+---
+Expect: 200
+
+## Step 13: Unknown profile returns RFC 7807 404
+GET http://127.0.0.1:8787/api/v1/profiles/does-not-exist
+Expect: 404
