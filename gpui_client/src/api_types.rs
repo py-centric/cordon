@@ -144,3 +144,83 @@ pub struct Metrics {
     /// Active jobs.
     pub jobs_running: u64,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn response_types_decode_control_plane_payloads() {
+        let job: Job = serde_json::from_value(serde_json::json!({
+            "job_id": "job-1",
+            "sandbox_id": "id-1",
+            "status": "running",
+            "pid": 42,
+            "exit_code": null,
+            "started_at": "now",
+            "ended_at": null,
+            "command": ["true"]
+        }))
+        .unwrap_or_else(|e| panic!("job: {e}"));
+        assert_eq!(job.status, JobStatus::Running);
+        assert_eq!(job.status.label(), "running");
+        assert_eq!(job.pid, Some(42));
+
+        let snapshot: SnapshotInfo = serde_json::from_value(serde_json::json!({
+            "name": "warm-01",
+            "directory": "/var/lib/cordon/snapshots/warm-01",
+            "vm_state_bytes": 1,
+            "memory_bytes": 2,
+            "modified_at": null
+        }))
+        .unwrap_or_else(|e| panic!("snapshot: {e}"));
+        assert_eq!(snapshot.name, "warm-01");
+
+        let image: ImageInfo = serde_json::from_value(serde_json::json!({
+            "kind": "kernel",
+            "path": "/k",
+            "name": "k",
+            "size_bytes": 3
+        }))
+        .unwrap_or_else(|e| panic!("image: {e}"));
+        assert_eq!(image.kind, "kernel");
+
+        let profile: Profile = serde_json::from_value(serde_json::json!({
+            "name": "ai-agent",
+            "description": "demo",
+            "filesystem_mode": "workspace",
+            "network_mode": "inspected",
+            "protect_git_dir": true
+        }))
+        .unwrap_or_else(|e| panic!("profile: {e}"));
+        assert_eq!(profile.protect_git_dir, Some(true));
+
+        let template: Template = serde_json::from_value(serde_json::json!({
+            "slug": "opencode",
+            "base_profile": "ai-agent",
+            "summary": "demo",
+            "default_filename": "Cordonfile"
+        }))
+        .unwrap_or_else(|e| panic!("template: {e}"));
+        assert_eq!(template.slug, "opencode");
+
+        let decision: PolicyDecision = serde_json::from_value(serde_json::json!({
+            "verdict": "BLOCK",
+            "status_code": 403,
+            "reason": "denied",
+            "matched_rule": "doh",
+            "url": "https://1.1.1.1/dns-query",
+            "method": "GET",
+            "evaluation_latency_us": 7,
+            "secret_fingerprint": null
+        }))
+        .unwrap_or_else(|e| panic!("decision: {e}"));
+        assert_eq!(decision.verdict, "BLOCK");
+
+        let metrics = Metrics::default();
+        assert_eq!(metrics.profiles_total, 0);
+        assert_eq!(metrics.audit_events_buffered, 0);
+        assert_eq!(metrics.audit_events_blocked, 0);
+        assert_eq!(metrics.jobs_running, 0);
+    }
+}

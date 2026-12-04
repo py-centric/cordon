@@ -211,20 +211,33 @@ pub(super) fn form(
                             })),
                         ),
                 )
-                .children(vec![
-                    field_row(app, Field::VmBackend, colors, window, cx, microvm),
-                    select_chips(app, Field::VmBackend, colors, cx),
-                    field_row(app, Field::VmCpus, colors, window, cx, microvm),
-                    field_row(app, Field::VmMemory, colors, window, cx, microvm),
-                    field_row(app, Field::VmDisk, colors, window, cx, microvm),
-                    select_chips(app, Field::VmDisk, colors, cx),
-                    field_row(app, Field::VmKernel, colors, window, cx, microvm),
-                    field_row(app, Field::VmRootfs, colors, window, cx, microvm),
-                    field_row(app, Field::VmSnapshot, colors, window, cx, microvm),
-                    field_row(app, Field::VmDiskIops, colors, window, cx, microvm),
-                    field_row(app, Field::VmDiskMib, colors, window, cx, microvm),
-                    field_row(app, Field::VmNetMbit, colors, window, cx, microvm),
-                ]),
+                .children({
+                    let mut rows: Vec<AnyElement> = Vec::new();
+                    if microvm && app.text(Field::VmBackend) == "qemu-microvm" {
+                        rows.push(
+                            div()
+                                .text_xs()
+                                .text_color(colors.warning)
+                                .child(app.t("form.qemu_unqualified"))
+                                .into_any_element(),
+                        );
+                    }
+                    rows.extend([
+                        field_row(app, Field::VmBackend, colors, window, cx, microvm),
+                        select_chips(app, Field::VmBackend, colors, cx),
+                        field_row(app, Field::VmCpus, colors, window, cx, microvm),
+                        field_row(app, Field::VmMemory, colors, window, cx, microvm),
+                        field_row(app, Field::VmDisk, colors, window, cx, microvm),
+                        select_chips(app, Field::VmDisk, colors, cx),
+                        field_row(app, Field::VmKernel, colors, window, cx, microvm),
+                        field_row(app, Field::VmRootfs, colors, window, cx, microvm),
+                        field_row(app, Field::VmSnapshot, colors, window, cx, microvm),
+                        field_row(app, Field::VmDiskIops, colors, window, cx, microvm),
+                        field_row(app, Field::VmDiskMib, colors, window, cx, microvm),
+                        field_row(app, Field::VmNetMbit, colors, window, cx, microvm),
+                    ]);
+                    rows
+                }),
         )
 }
 

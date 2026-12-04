@@ -138,10 +138,13 @@ impl CordonApp {
     /// Applies a selected backend or disk mode.
     pub(crate) fn set_select(&mut self, field: Field, value: String) {
         self.set_text(field, value);
-        if field == Field::VmBackend {
+        if field == Field::VmBackend || field == Field::VmDisk {
+            let backend = self.text(Field::VmBackend);
             let disk = self.text(Field::VmDisk);
-            if (self.text(Field::VmBackend) == "firecracker" && disk == "virtio-fs-live")
-                || (self.text(Field::VmBackend) == "qemu-microvm" && disk == "snapshot-restore")
+            if backend == "krun" && disk != "virtio-fs-live" {
+                self.set_text(Field::VmDisk, "virtio-fs-live");
+            } else if (backend == "firecracker" && disk == "virtio-fs-live")
+                || (backend == "qemu-microvm" && disk == "snapshot-restore")
             {
                 self.set_text(Field::VmDisk, "ephemeral-tmpfs");
             }
@@ -229,10 +232,14 @@ impl CordonApp {
             self.error = Some(self.t("config.invalid_url").to_owned());
             return;
         }
+        let revision = self.sim_revision;
         self.spawn_action(
             cx,
             move |api| api.evaluate_l7(&profile, &url, &method, &body),
-            |app, _cx, decision| {
+            move |app, _cx, decision| {
+                if app.sim_revision != revision {
+                    return;
+                }
                 app.decision = Some(decision);
                 app.tab = PanelTab::Simulator;
                 app.status = app.t("status.evaluated").to_owned();
@@ -241,6 +248,10 @@ impl CordonApp {
     }
 
     /// Compiles the current Cordonfile content without saving a sandbox.
+    ///
+    /// The form command overrides the pasted configuration only when the operator
+    /// actually edited the command field. Malformed commands are reported instead of
+    /// silently compiling the default form command.
     pub(crate) fn preview_config(&mut self, cx: &mut Context<Self>) {
         self.sync_form();
         let content = self.text(Field::Config);
@@ -250,13 +261,23 @@ impl CordonApp {
         }
         let format = self.text(Field::ConfigFormat);
         let workspace = self.text(Field::Workspace);
-        let command =
-            crate::form::parse_command_line(&self.text(Field::Command)).unwrap_or_default();
+        let command = if self.touched_command {
+            match crate::form::parse_command_line(&self.text(Field::Command)) {
+                Ok(command) => command,
+                Err(error) => {
+                    self.error = Some(error);
+                    return;
+                }
+            }
+        } else {
+            Vec::new()
+        };
         self.spawn_action(
             cx,
             move |api| api.compile_config(&content, &format, &workspace, &command),
             |app, _cx, plan| {
                 app.plan = Some(plan);
+                app.plan_is_preview = true;
                 app.tab = PanelTab::Plan;
                 app.status = app.t("status.compiled").to_owned();
             },

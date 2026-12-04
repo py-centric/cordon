@@ -10,6 +10,7 @@ impl CordonApp {
     pub(crate) fn create(&mut self, cx: &mut Context<Self>) {
         self.sync_form();
         let form = self.form.clone();
+        let revision = self.form_revision;
         self.spawn_action(
             cx,
             {
@@ -18,7 +19,9 @@ impl CordonApp {
             },
             move |app, cx, record| {
                 let loaded = SandboxForm::from_record(&record);
-                app.load_form(loaded.clone());
+                if app.form_revision == revision {
+                    app.load_form(loaded.clone());
+                }
                 app.loaded = loaded;
                 app.selected_id = Some(record.id.clone());
                 app.status = app.t("status.created").replace("{}", &record.name);
@@ -36,6 +39,7 @@ impl CordonApp {
             return;
         };
         let form = self.form.clone();
+        let revision = self.form_revision;
         self.spawn_action(
             cx,
             {
@@ -44,7 +48,9 @@ impl CordonApp {
             },
             move |app, cx, record| {
                 let loaded = SandboxForm::from_record(&record);
-                app.load_form(loaded.clone());
+                if app.form_revision == revision {
+                    app.load_form(loaded.clone());
+                }
                 app.loaded = loaded;
                 app.status = app.t("status.saved_sandbox").replace("{}", &record.name);
                 app.refresh_async(cx, false);
@@ -72,6 +78,7 @@ impl CordonApp {
             move |api| api.compile_sandbox(&id),
             |app, _cx, plan| {
                 app.plan = Some(plan);
+                app.plan_is_preview = false;
                 app.tab = PanelTab::Plan;
                 app.status = app.t("status.compiled").to_owned();
             },

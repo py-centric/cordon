@@ -129,4 +129,25 @@ mod tests {
         assert_eq!(dark.selected, rgb(0x1E3A8A));
         assert_eq!(dark.disabled, rgb(0x94A3B8));
     }
+
+    #[test]
+    fn palettes_stay_aligned_with_shared_design_tokens() {
+        let tokens: serde_json::Value =
+            serde_json::from_str(include_str!("../../tokens/design-tokens.json"))
+                .unwrap_or_else(|e| panic!("design tokens: {e}"));
+        let value = |path: &[&str]| {
+            path.iter()
+                .try_fold(&tokens, |node, key| node.get(*key))
+                .and_then(|node| node.get("$value"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_uppercase()
+        };
+        assert_eq!(value(&["color", "brand", "seed"]), "#2563EB");
+        assert_eq!(value(&["color", "highContrast", "scaffold"]), "#000000");
+        assert_eq!(value(&["color", "highContrast", "primary"]), "#FFFF00");
+        assert_eq!(value(&["color", "highContrast", "onPrimary"]), "#000000");
+        assert_eq!(value(&["color", "highContrast", "surface"]), "#000000");
+        assert_eq!(value(&["color", "highContrast", "onSurface"]), "#FFFFFF");
+    }
 }
