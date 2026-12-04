@@ -5,7 +5,7 @@ use gpui::{Context, Window};
 use crate::api::{ImageInfo, Template};
 use crate::form::SandboxForm;
 
-use super::{ConfirmAction, CordonApp, Field, PanelTab};
+use super::{ConfirmAction, CordonApp, Field, PanelTab, SimulatorPreset};
 
 impl CordonApp {
     /// Creates a snapshot using the form's snapshot name.
@@ -26,7 +26,7 @@ impl CordonApp {
                 move |api| api.create_snapshot(&id, &name)
             },
             move |app, cx, job| {
-                app.status = format!("Snapshot job {} started.", job.job_id);
+                app.status = app.t("status.snapshot_started").replace("{}", &job.job_id);
                 app.tab = PanelTab::Snapshots;
                 app.refresh_async(cx, false);
             },
@@ -57,7 +57,12 @@ impl CordonApp {
     }
 
     pub(super) fn do_select(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(record) = self.sandboxes.iter().find(|record| record.id == id).cloned() else {
+        let Some(record) = self
+            .sandboxes
+            .iter()
+            .find(|record| record.id == id)
+            .cloned()
+        else {
             self.error = Some(format!("Sandbox '{id}' no longer exists."));
             return;
         };
@@ -69,7 +74,7 @@ impl CordonApp {
         self.job = None;
         self.logs.clear();
         self.tab = PanelTab::Status;
-        self.status = format!("Selected '{}'.", record.name);
+        self.status = self.t("status.selected").replace("{}", &record.name);
         self.refresh_job_async(cx, id);
     }
 
@@ -82,7 +87,7 @@ impl CordonApp {
         self.job = None;
         self.logs.clear();
         self.tab = PanelTab::Plan;
-        self.status = "New sandbox form.".to_owned();
+        self.status = self.t("status.new_form").to_owned();
     }
 
     /// Executes a confirmed action.
@@ -102,7 +107,7 @@ impl CordonApp {
                         if app.selected_id.as_deref() == Some(id.as_str()) {
                             app.do_new();
                         }
-                        app.status = "Sandbox deleted.".to_owned();
+                        app.status = app.t("status.deleted").to_owned();
                         app.refresh_async(cx, false);
                     },
                 );
@@ -115,7 +120,7 @@ impl CordonApp {
                         move |api| api.delete_snapshot(&name)
                     },
                     |app, cx, ()| {
-                        app.status = "Snapshot deleted.".to_owned();
+                        app.status = app.t("status.snapshot_deleted").to_owned();
                         app.refresh_async(cx, false);
                     },
                 );
@@ -176,7 +181,7 @@ impl CordonApp {
             |app, _cx, report| {
                 app.doctor = Some(report);
                 app.tab = PanelTab::Doctor;
-                app.status = "Doctor report refreshed.".to_owned();
+                app.status = app.t("status.doctor").to_owned();
             },
         );
     }
@@ -193,7 +198,67 @@ impl CordonApp {
             |app, _cx, events| {
                 app.events = events;
                 app.tab = PanelTab::Events;
-                app.status = "Audit events refreshed.".to_owned();
+                app.status = app.t("status.events").to_owned();
+            },
+        );
+    }
+
+    /// Applies an L7 simulator preset.
+    pub(crate) fn apply_preset(&mut self, preset: SimulatorPreset) {
+        let (url, method, body) = preset.values();
+        self.set_text(Field::SimUrl, url);
+        self.set_text(Field::SimMethod, method);
+        self.set_text(Field::SimBody, body);
+    }
+
+    /// Evaluates the current L7 simulator form.
+    pub(crate) fn evaluate_l7(&mut self, cx: &mut Context<Self>) {
+        let profile = self.text(Field::SimProfile).trim().to_owned();
+        let url = self.text(Field::SimUrl).trim().to_owned();
+        let method = self.text(Field::SimMethod).trim().to_owned();
+        let body = self.text(Field::SimBody);
+        if profile.is_empty() {
+            self.error = Some(self.t("status.profile_required").to_owned());
+            return;
+        }
+        if url.is_empty() {
+            self.error = Some(self.t("status.url_required").to_owned());
+            return;
+        }
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            self.error = Some(self.t("config.invalid_url").to_owned());
+            return;
+        }
+        self.spawn_action(
+            cx,
+            move |api| api.evaluate_l7(&profile, &url, &method, &body),
+            |app, _cx, decision| {
+                app.decision = Some(decision);
+                app.tab = PanelTab::Simulator;
+                app.status = app.t("status.evaluated").to_owned();
+            },
+        );
+    }
+
+    /// Compiles the current Cordonfile content without saving a sandbox.
+    pub(crate) fn preview_config(&mut self, cx: &mut Context<Self>) {
+        self.sync_form();
+        let content = self.text(Field::Config);
+        if content.trim().is_empty() {
+            self.error = Some(self.t("config.empty").to_owned());
+            return;
+        }
+        let format = self.text(Field::ConfigFormat);
+        let workspace = self.text(Field::Workspace);
+        let command =
+            crate::form::parse_command_line(&self.text(Field::Command)).unwrap_or_default();
+        self.spawn_action(
+            cx,
+            move |api| api.compile_config(&content, &format, &workspace, &command),
+            |app, _cx, plan| {
+                app.plan = Some(plan);
+                app.tab = PanelTab::Plan;
+                app.status = app.t("status.compiled").to_owned();
             },
         );
     }
@@ -201,7 +266,7 @@ impl CordonApp {
     /// Applies a reproducible template's base profile.
     pub(crate) fn apply_template(&mut self, template: &Template) {
         self.set_text(Field::Profile, template.base_profile.clone());
-        self.status = format!("Applied template '{}'.", template.slug);
+        self.status = self.t("status.template").replace("{}", &template.slug);
     }
 
     /// Focuses a field from a click.

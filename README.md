@@ -278,7 +278,7 @@ cordon completions bash --output ~/.local/share/bash-completion/completions/cord
 - [`plugins/`](plugins): Tmux-style Cordon plugin manifests ([`plugins/cordon-fish/plugin.toml`](plugins/cordon-fish/plugin.toml), [`plugins/cordon-hud/plugin.toml`](plugins/cordon-hud/plugin.toml)).
 - [`packaging/`](packaging) & [`scripts/package-dist.sh`](scripts/package-dist.sh): Validated `.deb`, tarball, `systemd`, `completions/` (`cordon.bash`, `_cordon`, `cordon.fish`), man page, tldr pages, and host lifecycle pipeline. RPM, AppImage, and Flatpak definitions remain experimental.
 - [`deploy/`](deploy): Production host deployment scripts (`deploy/bin/agent-sandbox`, `deploy/bin/agent-shell`, `deploy/net/setup-sandbox-net.sh`, `deploy/apparmor/usr.local.bin.agent-shell`, `deploy/tests/verify_sandbox_tv.sh`). The L7 enforcement plane runs `cordon l7-proxy` headless under `systemd` (`cordon-l7.service`) writing `0640` JSONL audit events to `/var/log/cordon/audit.jsonl`.
-- [`gpui_client/`](gpui_client): Native GPUI desktop sandbox workbench with CRUD, quota editing, MicroVM planning, launch-plan inspection, Doctor and audit monitoring.
+- [`gpui_client/`](gpui_client): Native GPUI desktop operations console with sandbox CRUD, MicroVM lifecycle, jobs and logs, snapshots, images, profiles, five-gate explainer, L7 simulator, config preview, themes, localization, Doctor, metrics, and audit monitoring.
 - [`flutter_client/`](flutter_client): Multi-platform Flutter companion UI (`Mobile < 600px`, `Tablet 600-840px`, `Desktop > 840px`) with Material 3 Tri-Theme and ARB localization.
 - `docs/newsletter/post-your-ai-agent-runs-as-you.php` (internal (not published) staging artifact for the PyCentric web site): Public-safe web newsletter (problem framing, protection outcomes, exposure self-check). Contains no implementation details; keep it that way.
 
@@ -314,7 +314,7 @@ If `AGPL-3.0-only` is blocked by your procurement or distribution policy (for ex
 
 ## 7.1 Native GPUI Sandbox Workbench (`gpui_client/`)
 
-The optional GPUI desktop client provides full sandbox CRUD, resource quota editing, MicroVM planning fields, launch-plan inspection, host Doctor reports, and audit monitoring against the local control plane:
+The GPUI desktop client is the primary desktop operations console. It provides full sandbox CRUD, resource quota editing, MicroVM lifecycle and snapshots, launch-plan inspection, host Doctor reports, audit monitoring, the five-gate explainer, an L7 policy simulator, arbitrary Cordonfile preview, light/dark/high-contrast themes, and `en`/`af`/`zu` localization. Flutter remains the mobile, tablet, and web companion:
 
 ```bash
 # Terminal 1
@@ -322,6 +322,10 @@ cordon serve --host 127.0.0.1 --port 8095
 
 # Terminal 2
 CORDON_API_URL=http://127.0.0.1:8095 task gui:run
+
+# Build and install the desktop binary and launcher
+task gui:build
+bash scripts/package-dist.sh gui
 
 # GPUI API/model coverage gate (rendering excluded)
 task gui:coverage

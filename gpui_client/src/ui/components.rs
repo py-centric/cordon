@@ -1,17 +1,38 @@
 //! Small GPUI building blocks shared by the workbench views.
 
-use gpui::{colors::Colors, ElementId, Stateful, div, prelude::*, px, rgb};
+use gpui::{ElementId, Role, Stateful, div, prelude::*, px};
+
+use crate::theme::Palette;
 
 /// Toolbar button.
-pub fn button(id: &'static str, label: &'static str, accent: bool, enabled: bool) -> Stateful<gpui::Div> {
-    let base = if accent { rgb(0x2f6feb) } else { rgb(0x30363d) };
+pub fn button(
+    id: &'static str,
+    label: &'static str,
+    accent: bool,
+    enabled: bool,
+    colors: &Palette,
+) -> Stateful<gpui::Div> {
+    let base = if accent {
+        colors.accent
+    } else {
+        colors.container
+    };
+    let text = if accent {
+        colors.background
+    } else {
+        colors.text
+    };
     let button = div()
         .id(id)
         .px_3()
         .py_1()
         .rounded_md()
+        .border_1()
+        .border_color(colors.border)
         .bg(base)
-        .text_color(rgb(0xffffff))
+        .text_color(text)
+        .role(Role::Button)
+        .aria_label(label)
         .cursor_pointer()
         .hover(|style| style.opacity(0.9))
         .child(label);
@@ -23,25 +44,44 @@ pub fn button(id: &'static str, label: &'static str, accent: bool, enabled: bool
 }
 
 /// Tab or filter chip.
-pub fn chip(id: impl Into<ElementId>, label: impl Into<String>, active: bool) -> Stateful<gpui::Div> {
-    let background = if active { rgb(0x2f6feb) } else { rgb(0x21262d) };
+pub fn chip(
+    id: impl Into<ElementId>,
+    label: impl Into<String>,
+    active: bool,
+    colors: &Palette,
+) -> Stateful<gpui::Div> {
+    let background = if active {
+        colors.accent
+    } else {
+        colors.container
+    };
+    let text = if active {
+        colors.background
+    } else {
+        colors.text
+    };
+    let label = label.into();
     div()
         .id(id)
         .px_2()
         .py_1()
         .rounded_md()
+        .border_1()
+        .border_color(colors.border)
         .bg(background)
         .text_sm()
-        .text_color(rgb(0xffffff))
+        .text_color(text)
+        .role(Role::Button)
+        .aria_label(label.clone())
         .cursor_pointer()
         .hover(|style| style.opacity(0.9))
-        .child(label.into())
+        .child(label)
 }
 
 /// Section wrapper.
 pub fn section(
     title: impl Into<String>,
-    colors: &Colors,
+    colors: &Palette,
     children: impl IntoIterator<Item = gpui::AnyElement>,
 ) -> gpui::Div {
     div()
@@ -50,6 +90,8 @@ pub fn section(
         .gap_1()
         .p_2()
         .rounded_md()
+        .border_1()
+        .border_color(colors.border)
         .bg(colors.container)
         .child(
             div()
@@ -61,7 +103,7 @@ pub fn section(
 }
 
 /// Small label/value row.
-pub fn row(label: impl Into<String>, value: impl Into<String>, colors: &Colors) -> gpui::Div {
+pub fn row(label: impl Into<String>, value: impl Into<String>, colors: &Palette) -> gpui::Div {
     div()
         .flex()
         .justify_between()
@@ -72,10 +114,10 @@ pub fn row(label: impl Into<String>, value: impl Into<String>, colors: &Colors) 
 }
 
 /// Colored status dot.
-pub fn status_dot(ok: bool) -> gpui::Div {
+pub fn status_dot(ok: bool, colors: &Palette) -> gpui::Div {
     div()
         .w(px(8.))
         .h(px(8.))
         .rounded_full()
-        .bg(if ok { rgb(0x3fb950) } else { rgb(0xf85149) })
+        .bg(if ok { colors.success } else { colors.danger })
 }

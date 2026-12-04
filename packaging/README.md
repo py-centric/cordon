@@ -61,6 +61,10 @@ sudo systemctl enable --now cordon-l7.service
 sudo systemctl enable --now cordon-control-plane.service
 ```
 
+## GPUI Desktop Workbench
+
+The native desktop workbench is a separate crate. Build it with `task gui:build` and install the user-local binary and desktop entry with `bash scripts/package-dist.sh gui`. See [`desktop/README.md`](desktop/README.md). Flutter remains the mobile, tablet, and web companion.
+
 ## Man and tldr Pages
 
 The CLI documentation ships in two formats:

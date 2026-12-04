@@ -301,6 +301,11 @@ tasks:
       - task: deploy:preflight
       - task: deploy:canary
 
+  gui:build:
+    desc: 'Build the native GPUI sandbox workbench release binary'
+    cmds:
+      - cd gpui_client && cargo build --release --offline --locked
+
   gui:check:
     desc: 'Compile-check the native GPUI sandbox workbench'
     cmds:

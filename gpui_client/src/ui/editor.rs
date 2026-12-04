@@ -172,7 +172,8 @@ impl TextEditor {
             let previous_start = self.text[..previous_end]
                 .rfind('\n')
                 .map_or(0, |index| index + 1);
-            self.cursor = char_offset(&self.text[previous_start..previous_end], column) + previous_start;
+            self.cursor =
+                char_offset(&self.text[previous_start..previous_end], column) + previous_start;
         }
         self.finish_selection(extend);
     }

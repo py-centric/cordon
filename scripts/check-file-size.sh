@@ -11,7 +11,7 @@ while IFS= read -r -d '' file; do
         echo "ERROR: $file has $lines lines (max $max_lines)" >&2
         failed=1
     fi
-done < <(find src tests -type f -name '*.rs' -print0)
+done < <(find src tests gpui_client/src -type f -name '*.rs' -print0)
 
 if (( failed != 0 )); then
     exit 1

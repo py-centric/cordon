@@ -5,10 +5,14 @@ mod actions_lifecycle;
 mod actions_ui;
 mod components;
 pub mod editor;
-mod types;
 mod form_view;
 mod panels;
+mod panels_assets;
+mod panels_catalog;
+mod panels_features;
 mod render;
+mod state;
+mod types;
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -16,13 +20,36 @@ use std::time::Instant;
 use gpui::{ClipboardItem, Context, FocusHandle, KeyDownEvent, Window};
 use serde_json::Value;
 
-use crate::api::{ApiClient, ImageInfo, Job, Metrics, Profile, SnapshotInfo, Template};
+use crate::api::{
+    ApiClient, ImageInfo, Job, Metrics, PolicyDecision, Profile, SnapshotInfo, Template,
+};
 use crate::form::SandboxForm;
-use crate::model::{BACKENDS, CONFIG_FORMATS, DISK_MODES, SandboxRecord};
+use crate::i18n::Locale;
+use crate::model::SandboxRecord;
+use crate::theme::ThemePreset;
 
 pub use editor::TextEditor;
 
-pub use types::{ConfirmAction, Field, PanelTab};
+pub use types::{ConfirmAction, Field, PanelTab, SimulatorPreset};
+
+/// Editable L7 simulator state.
+pub struct SimulatorForm {
+    pub profile: TextEditor,
+    pub url: TextEditor,
+    pub method: TextEditor,
+    pub body: TextEditor,
+}
+
+impl Default for SimulatorForm {
+    fn default() -> Self {
+        Self {
+            profile: TextEditor::new("ai-agent", false),
+            url: TextEditor::new("", false),
+            method: TextEditor::new("GET", false),
+            body: TextEditor::new("", true),
+        }
+    }
+}
 
 /// Main GPUI application state.
 pub struct CordonApp {
@@ -53,6 +80,10 @@ pub struct CordonApp {
     pub(crate) tab: PanelTab,
     pub(crate) confirm: Option<ConfirmAction>,
     pub(crate) last_refresh: Instant,
+    pub(crate) theme: ThemePreset,
+    pub(crate) locale: Locale,
+    pub(crate) simulator: SimulatorForm,
+    pub(crate) decision: Option<PolicyDecision>,
 }
 
 impl CordonApp {
@@ -92,6 +123,10 @@ impl CordonApp {
             tab: PanelTab::Plan,
             confirm: None,
             last_refresh: Instant::now(),
+            theme: ThemePreset::Dark,
+            locale: Locale::En,
+            simulator: SimulatorForm::default(),
+            decision: None,
         };
         app.refresh_async(cx, false);
         app.start_polling(cx);
@@ -101,7 +136,12 @@ impl CordonApp {
     fn editors_for(form: &SandboxForm) -> BTreeMap<Field, TextEditor> {
         Field::ALL
             .into_iter()
-            .map(|field| (field, TextEditor::new(Self::value(form, field), field.multiline())))
+            .map(|field| {
+                (
+                    field,
+                    TextEditor::new(Self::value(form, field), field.multiline()),
+                )
+            })
             .collect()
     }
 
@@ -127,6 +167,7 @@ impl CordonApp {
             Field::VmDiskIops => form.microvm.disk_iops.clone(),
             Field::VmDiskMib => form.microvm.disk_bandwidth_mib_s.clone(),
             Field::VmNetMbit => form.microvm.net_bandwidth_mbit_s.clone(),
+            Field::SimProfile | Field::SimUrl | Field::SimMethod | Field::SimBody => String::new(),
         }
     }
 
@@ -161,24 +202,35 @@ impl CordonApp {
 
     /// Returns a field's text.
     pub(crate) fn text(&self, field: Field) -> String {
-        if field == Field::Search {
-            return self.search.text().to_owned();
+        match field {
+            Field::Search => self.search.text().to_owned(),
+            Field::SimProfile => self.simulator.profile.text().to_owned(),
+            Field::SimUrl => self.simulator.url.text().to_owned(),
+            Field::SimMethod => self.simulator.method.text().to_owned(),
+            Field::SimBody => self.simulator.body.text().to_owned(),
+            _ => self
+                .editors
+                .get(&field)
+                .map_or_else(String::new, |editor| editor.text().to_owned()),
         }
-        self.editors
-            .get(&field)
-            .map_or_else(String::new, |editor| editor.text().to_owned())
     }
 
     /// Sets a field's text.
     pub(crate) fn set_text(&mut self, field: Field, value: impl Into<String>) {
-        if field == Field::Search {
-            self.search.set_text(value);
-            return;
+        let value = value.into();
+        match field {
+            Field::Search => self.search.set_text(value),
+            Field::SimProfile => self.simulator.profile.set_text(value),
+            Field::SimUrl => self.simulator.url.set_text(value),
+            Field::SimMethod => self.simulator.method.set_text(value),
+            Field::SimBody => self.simulator.body.set_text(value),
+            _ => {
+                if let Some(editor) = self.editors.get_mut(&field) {
+                    editor.set_text(value);
+                }
+                self.sync_form();
+            }
         }
-        if let Some(editor) = self.editors.get_mut(&field) {
-            editor.set_text(value);
-        }
-        self.sync_form();
     }
 
     /// True when the form differs from the loaded record.
@@ -187,7 +239,12 @@ impl CordonApp {
     }
 
     /// Selects a field and focuses the shared key handler.
-    pub(crate) fn focus_field(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_field(
+        &mut self,
+        field: Field,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.active_field = field;
         window.focus(&self.focus, cx);
         cx.notify();
@@ -204,25 +261,36 @@ impl CordonApp {
     }
 
     pub(crate) fn active_editor(&self) -> &TextEditor {
-        if self.active_field == Field::Search {
-            return &self.search;
+        match self.active_field {
+            Field::Search => &self.search,
+            Field::SimProfile => &self.simulator.profile,
+            Field::SimUrl => &self.simulator.url,
+            Field::SimMethod => &self.simulator.method,
+            Field::SimBody => &self.simulator.body,
+            _ => self
+                .editors
+                .get(&self.active_field)
+                .unwrap_or_else(|| self.editors.get(&Field::Name).expect("name editor")),
         }
-        self.editors
-            .get(&self.active_field)
-            .unwrap_or_else(|| self.editors.get(&Field::Name).expect("name editor"))
     }
 
     fn active_editor_mut(&mut self) -> &mut TextEditor {
-        if self.active_field == Field::Search {
-            return &mut self.search;
+        match self.active_field {
+            Field::Search => &mut self.search,
+            Field::SimProfile => &mut self.simulator.profile,
+            Field::SimUrl => &mut self.simulator.url,
+            Field::SimMethod => &mut self.simulator.method,
+            Field::SimBody => &mut self.simulator.body,
+            _ => {
+                if self.editors.contains_key(&self.active_field) {
+                    return self
+                        .editors
+                        .get_mut(&self.active_field)
+                        .expect("active editor");
+                }
+                self.editors.get_mut(&Field::Name).expect("name editor")
+            }
         }
-        if self.editors.contains_key(&self.active_field) {
-            return self
-                .editors
-                .get_mut(&self.active_field)
-                .expect("active editor");
-        }
-        self.editors.get_mut(&Field::Name).expect("name editor")
     }
 
     fn handle_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -294,57 +362,6 @@ impl CordonApp {
         }
         self.sync_form();
         cx.notify();
-    }
-
-    pub(crate) fn select_options(&self, field: Field) -> Vec<String> {
-        match field {
-            Field::Profile => {
-                if self.profiles.is_empty() {
-                    vec![
-                        "ai-agent".to_owned(),
-                        "untrusted-code".to_owned(),
-                        "package-build".to_owned(),
-                        "network-audit".to_owned(),
-                        "airgapped".to_owned(),
-                    ]
-                } else {
-                    self.profiles.iter().map(|profile| profile.name.clone()).collect()
-                }
-            }
-            Field::VmBackend => BACKENDS
-                .iter()
-                .filter(|backend| **backend != "native-bwrap")
-                .map(|backend| (*backend).to_owned())
-                .collect(),
-            Field::VmDisk => {
-                let backend = self.text(Field::VmBackend);
-                DISK_MODES
-                    .iter()
-                    .filter(|mode| {
-                        (backend != "firecracker" || **mode != "virtio-fs-live")
-                            && (backend != "qemu-microvm" || **mode != "snapshot-restore")
-                            && (backend != "krun" || **mode == "virtio-fs-live")
-                    })
-                    .map(|mode| (*mode).to_owned())
-                    .collect()
-            }
-            Field::ConfigFormat => CONFIG_FORMATS.iter().map(|format| (*format).to_owned()).collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    pub(crate) fn filtered_sandboxes(&self) -> Vec<SandboxRecord> {
-        let query = self.search.text().trim().to_lowercase();
-        self.sandboxes
-            .iter()
-            .filter(|record| {
-                query.is_empty()
-                    || record.name.to_lowercase().contains(&query)
-                    || record.profile.to_lowercase().contains(&query)
-                    || record.id.to_lowercase().contains(&query)
-            })
-            .cloned()
-            .collect()
     }
 }
 

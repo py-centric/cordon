@@ -1,8 +1,12 @@
 //! Cordon GPUI desktop client: sandbox CRUD, configuration, monitoring, MicroVM planning.
 
 mod api;
+mod api_types;
 mod form;
+mod i18n;
+mod i18n_locales;
 mod model;
+mod theme;
 mod ui;
 
 use gpui::{App, AppContext, Bounds, QuitMode, WindowBounds, WindowOptions, px, size};

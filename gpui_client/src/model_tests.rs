@@ -40,9 +40,11 @@ fn record_round_trips_full_microvm_and_status_labels() {
 #[test]
 fn empty_rate_limits_are_detected() {
     assert!(RateLimits::default().is_empty());
-    assert!(!RateLimits {
-        disk_iops: Some(1),
-        ..RateLimits::default()
-    }
-    .is_empty());
+    assert!(
+        !RateLimits {
+            disk_iops: Some(1),
+            ..RateLimits::default()
+        }
+        .is_empty()
+    );
 }

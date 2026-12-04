@@ -21,7 +21,7 @@ impl CordonApp {
                 app.load_form(loaded.clone());
                 app.loaded = loaded;
                 app.selected_id = Some(record.id.clone());
-                app.status = format!("Created '{}'.", record.name);
+                app.status = app.t("status.created").replace("{}", &record.name);
                 app.tab = PanelTab::Status;
                 app.refresh_async(cx, false);
             },
@@ -46,7 +46,7 @@ impl CordonApp {
                 let loaded = SandboxForm::from_record(&record);
                 app.load_form(loaded.clone());
                 app.loaded = loaded;
-                app.status = format!("Saved '{}'.", record.name);
+                app.status = app.t("status.saved_sandbox").replace("{}", &record.name);
                 app.refresh_async(cx, false);
             },
         );
@@ -73,7 +73,7 @@ impl CordonApp {
             |app, _cx, plan| {
                 app.plan = Some(plan);
                 app.tab = PanelTab::Plan;
-                app.status = "Launch plan compiled.".to_owned();
+                app.status = app.t("status.compiled").to_owned();
             },
         );
     }
@@ -95,7 +95,7 @@ impl CordonApp {
                 move |api| api.run_sandbox(&id)
             },
             move |app, cx, job| {
-                app.status = format!("Started job {}.", job.job_id);
+                app.status = app.t("status.started").replace("{}", &job.job_id);
                 app.tab = PanelTab::Logs;
                 app.job = Some(job);
                 app.refresh_job_async(cx, &id);
@@ -117,12 +117,11 @@ impl CordonApp {
                 move |api| api.stop_sandbox(&id)
             },
             move |app, cx, job| {
-                app.status = "Stop requested.".to_owned();
+                app.status = app.t("status.stop_requested").to_owned();
                 app.job = Some(job);
                 app.refresh_job_async(cx, &id);
                 app.refresh_async(cx, false);
             },
         );
     }
-
 }
