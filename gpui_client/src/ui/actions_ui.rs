@@ -1,0 +1,216 @@
+//! Selection, confirmation, snapshot, image, and template actions.
+
+use gpui::{Context, Window};
+
+use crate::api::{ImageInfo, Template};
+use crate::form::SandboxForm;
+
+use super::{ConfirmAction, CordonApp, Field, PanelTab};
+
+impl CordonApp {
+    /// Creates a snapshot using the form's snapshot name.
+    pub(crate) fn create_snapshot(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_id.clone() else {
+            self.error = Some("Select a sandbox before creating a snapshot.".to_owned());
+            return;
+        };
+        let name = self.text(Field::VmSnapshot);
+        if name.trim().is_empty() {
+            self.error = Some("Enter a snapshot name in the MicroVM form.".to_owned());
+            return;
+        }
+        self.spawn_action(
+            cx,
+            {
+                let name = name.trim().to_owned();
+                move |api| api.create_snapshot(&id, &name)
+            },
+            move |app, cx, job| {
+                app.status = format!("Snapshot job {} started.", job.job_id);
+                app.tab = PanelTab::Snapshots;
+                app.refresh_async(cx, false);
+            },
+        );
+    }
+
+    /// Requests deletion of a snapshot.
+    pub(crate) fn delete_snapshot(&mut self, name: String) {
+        self.confirm = Some(ConfirmAction::DeleteSnapshot(name));
+    }
+
+    /// Requests selecting a sandbox, guarding unsaved edits.
+    pub(crate) fn request_select(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.dirty() {
+            self.confirm = Some(ConfirmAction::DiscardAndSelect(id));
+        } else {
+            self.do_select(&id, cx);
+        }
+    }
+
+    /// Requests a new form, guarding unsaved edits.
+    pub(crate) fn request_new(&mut self) {
+        if self.dirty() {
+            self.confirm = Some(ConfirmAction::DiscardAndNew);
+        } else {
+            self.do_new();
+        }
+    }
+
+    pub(super) fn do_select(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(record) = self.sandboxes.iter().find(|record| record.id == id).cloned() else {
+            self.error = Some(format!("Sandbox '{id}' no longer exists."));
+            return;
+        };
+        let form = SandboxForm::from_record(&record);
+        self.load_form(form.clone());
+        self.loaded = form;
+        self.selected_id = Some(id.to_owned());
+        self.plan = None;
+        self.job = None;
+        self.logs.clear();
+        self.tab = PanelTab::Status;
+        self.status = format!("Selected '{}'.", record.name);
+        self.refresh_job_async(cx, id);
+    }
+
+    pub(super) fn do_new(&mut self) {
+        let form = SandboxForm::default();
+        self.load_form(form.clone());
+        self.loaded = form;
+        self.selected_id = None;
+        self.plan = None;
+        self.job = None;
+        self.logs.clear();
+        self.tab = PanelTab::Plan;
+        self.status = "New sandbox form.".to_owned();
+    }
+
+    /// Executes a confirmed action.
+    pub(crate) fn confirm(&mut self, cx: &mut Context<Self>) {
+        let Some(action) = self.confirm.take() else {
+            return;
+        };
+        match action {
+            ConfirmAction::DeleteSandbox(id) => {
+                self.spawn_action(
+                    cx,
+                    {
+                        let id = id.clone();
+                        move |api| api.delete_sandbox(&id)
+                    },
+                    move |app, cx, ()| {
+                        if app.selected_id.as_deref() == Some(id.as_str()) {
+                            app.do_new();
+                        }
+                        app.status = "Sandbox deleted.".to_owned();
+                        app.refresh_async(cx, false);
+                    },
+                );
+            }
+            ConfirmAction::DeleteSnapshot(name) => {
+                self.spawn_action(
+                    cx,
+                    {
+                        let name = name.clone();
+                        move |api| api.delete_snapshot(&name)
+                    },
+                    |app, cx, ()| {
+                        app.status = "Snapshot deleted.".to_owned();
+                        app.refresh_async(cx, false);
+                    },
+                );
+            }
+            ConfirmAction::DiscardAndSelect(id) => self.do_select(&id, cx),
+            ConfirmAction::DiscardAndNew => self.do_new(),
+        }
+    }
+
+    /// Cancels the pending confirmation.
+    pub(crate) fn cancel_confirm(&mut self) {
+        self.confirm = None;
+    }
+
+    /// Applies a selected backend or disk mode.
+    pub(crate) fn set_select(&mut self, field: Field, value: String) {
+        self.set_text(field, value);
+        if field == Field::VmBackend {
+            let disk = self.text(Field::VmDisk);
+            if (self.text(Field::VmBackend) == "firecracker" && disk == "virtio-fs-live")
+                || (self.text(Field::VmBackend) == "qemu-microvm" && disk == "snapshot-restore")
+            {
+                self.set_text(Field::VmDisk, "ephemeral-tmpfs");
+            }
+        }
+    }
+
+    /// Applies an image path to the matching MicroVM field.
+    pub(crate) fn apply_image(&mut self, image: &ImageInfo) {
+        self.form.microvm_enabled = true;
+        if image.kind == "kernel" {
+            self.set_text(Field::VmKernel, image.path.clone());
+        } else {
+            self.set_text(Field::VmRootfs, image.path.clone());
+        }
+        self.tab = PanelTab::Images;
+    }
+
+    /// Configures the form to restore a named snapshot.
+    pub(crate) fn apply_snapshot(&mut self, name: &str) {
+        self.form.microvm_enabled = true;
+        self.set_text(Field::VmSnapshot, name.to_owned());
+        self.set_text(Field::VmDisk, "snapshot-restore");
+        self.set_text(Field::VmBackend, "firecracker");
+        self.tab = PanelTab::Snapshots;
+    }
+
+    /// Toggles the MicroVM block.
+    pub(crate) fn toggle_microvm(&mut self, enabled: bool) {
+        self.form.microvm_enabled = enabled;
+    }
+
+    /// Loads the host doctor report.
+    pub(crate) fn load_doctor(&mut self, cx: &mut Context<Self>) {
+        self.spawn_action(
+            cx,
+            |api| api.doctor(),
+            |app, _cx, report| {
+                app.doctor = Some(report);
+                app.tab = PanelTab::Doctor;
+                app.status = "Doctor report refreshed.".to_owned();
+            },
+        );
+    }
+
+    /// Loads audit events for the selected sandbox, or global events.
+    pub(crate) fn load_events(&mut self, cx: &mut Context<Self>) {
+        let selected = self.selected_id.clone();
+        self.spawn_action(
+            cx,
+            move |api| match selected.as_deref() {
+                Some(id) => api.sandbox_events(id),
+                None => api.events(),
+            },
+            |app, _cx, events| {
+                app.events = events;
+                app.tab = PanelTab::Events;
+                app.status = "Audit events refreshed.".to_owned();
+            },
+        );
+    }
+
+    /// Applies a reproducible template's base profile.
+    pub(crate) fn apply_template(&mut self, template: &Template) {
+        self.set_text(Field::Profile, template.base_profile.clone());
+        self.status = format!("Applied template '{}'.", template.slug);
+    }
+
+    /// Focuses a field from a click.
+    pub(crate) fn click_field(
+        &mut self,
+        field: Field,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_field(field, window, cx);
+    }
+}

@@ -108,6 +108,61 @@ pub fn build_openapi_spec() -> Value {
                     "responses": { "200": { "description": "Sandbox audit events" } }
                 }
             },
+            "/api/v1/sandboxes/{id}/run": {
+                "post": {
+                    "summary": "Start a sandbox as a managed job",
+                    "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "responses": { "200": { "description": "Started job" }, "422": { "$ref": "#/components/responses/Problem" } }
+                }
+            },
+            "/api/v1/sandboxes/{id}/stop": {
+                "post": {
+                    "summary": "Stop the active sandbox job",
+                    "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "responses": { "200": { "description": "Stopped job" }, "422": { "$ref": "#/components/responses/Problem" } }
+                }
+            },
+            "/api/v1/sandboxes/{id}/status": {
+                "get": {
+                    "summary": "Get the latest sandbox job status",
+                    "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "responses": { "200": { "description": "Job status or null" } }
+                }
+            },
+            "/api/v1/sandboxes/{id}/logs": {
+                "get": {
+                    "summary": "Read the latest sandbox job log",
+                    "parameters": [
+                        { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+                        { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1 } }
+                    ],
+                    "responses": { "200": { "description": "Job log lines" } }
+                }
+            },
+            "/api/v1/sandboxes/{id}/snapshots": {
+                "post": {
+                    "summary": "Create a named Firecracker snapshot",
+                    "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } } } } },
+                    "responses": { "200": { "description": "Snapshot job" }, "422": { "$ref": "#/components/responses/Problem" } }
+                }
+            },
+            "/api/v1/snapshots": {
+                "get": { "summary": "List named snapshots", "responses": { "200": { "description": "Snapshot inventory" } } }
+            },
+            "/api/v1/snapshots/{name}": {
+                "delete": {
+                    "summary": "Delete a named snapshot",
+                    "parameters": [{ "name": "name", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "responses": { "200": { "description": "Deleted" }, "422": { "$ref": "#/components/responses/Problem" } }
+                }
+            },
+            "/api/v1/jobs": {
+                "get": { "summary": "List sandbox jobs", "responses": { "200": { "description": "Job list" } } }
+            },
+            "/api/v1/images": {
+                "get": { "summary": "List allowlisted MicroVM kernel and rootfs images", "responses": { "200": { "description": "Image inventory" } } }
+            },
             "/api/v1/compile": {
                 "post": {
                     "summary": "Compile a sandbox launch plan",
@@ -186,21 +241,37 @@ pub fn build_openapi_spec() -> Value {
                         "workspace": { "type": "string" },
                         "config_content": { "type": "string" },
                         "config_format": { "type": "string" },
+                        "clear_config": { "type": "boolean" },
                         "command": { "type": "array", "items": { "type": "string" } },
                         "memory_limit_mb": { "type": "integer", "minimum": 0 },
+                        "clear_memory_limit_mb": { "type": "boolean" },
                         "cpu_quota_percent": { "type": "integer", "minimum": 0 },
+                        "clear_cpu_quota_percent": { "type": "boolean" },
                         "pids_max": { "type": "integer", "minimum": 0 },
+                        "clear_pids_max": { "type": "boolean" },
                         "microvm": { "$ref": "#/components/schemas/RawMicroVmSpec" },
+                        "clear_microvm": { "type": "boolean" },
                         "status": { "type": "string", "enum": ["configured", "running", "stopped", "error"] }
                     }
                 },
                 "RawMicroVmSpec": {
                     "type": "object",
                     "properties": {
-                        "backend": { "type": "string" },
-                        "vcpus": { "type": "integer" },
-                        "memory_mib": { "type": "integer" },
-                        "disk_mode": { "type": "string" }
+                        "backend": { "type": "string", "enum": ["native-bwrap", "qemu-microvm", "firecracker", "krun"] },
+                        "vcpus": { "type": "integer", "minimum": 1, "maximum": 32 },
+                        "memory_mib": { "type": "integer", "minimum": 128, "maximum": 65536 },
+                        "disk_mode": { "type": "string", "enum": ["virtio-fs-live", "ephemeral-tmpfs", "btrfs-cow-overlay", "snapshot-restore"] },
+                        "kernel_image": { "type": "string" },
+                        "rootfs_image": { "type": "string" },
+                        "snapshot": { "type": "string" },
+                        "rate_limits": {
+                            "type": "object",
+                            "properties": {
+                                "disk_iops": { "type": "integer", "minimum": 0 },
+                                "disk_bandwidth_mib_s": { "type": "integer", "minimum": 0 },
+                                "net_bandwidth_mbit_s": { "type": "integer", "minimum": 0 }
+                            }
+                        }
                     }
                 },
                 "CompileConfigRequest": {

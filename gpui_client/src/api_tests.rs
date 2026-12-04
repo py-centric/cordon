@@ -1,0 +1,176 @@
+use std::io::{Read, Write};
+use std::net::TcpListener;
+
+use super::*;
+
+fn record_json() -> String {
+    serde_json::json!({
+        "id": "id-1",
+        "name": "demo",
+        "profile": "ai-agent",
+        "workspace": ".",
+        "command": ["true"],
+        "memory_limit_mb": 512,
+        "cpu_quota_percent": 100,
+        "pids_max": 64,
+        "status": "configured",
+        "created_at": "now",
+        "updated_at": "now"
+    })
+    .to_string()
+}
+
+fn job_json() -> String {
+    serde_json::json!({
+        "job_id": "job-1",
+        "sandbox_id": "id-1",
+        "status": "running",
+        "pid": 42,
+        "exit_code": null,
+        "started_at": "now",
+        "ended_at": null,
+        "command": ["cordon", "run"]
+    })
+    .to_string()
+}
+
+fn spawn_mock() -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap_or_else(|e| panic!("bind: {e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("addr: {e}"));
+    let handle = std::thread::spawn(move || {
+        for _ in 0..32 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut raw = Vec::new();
+            let mut buf = [0_u8; 1024];
+            while let Ok(n) = stream.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+                if raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&raw);
+            let first = text.lines().next().unwrap_or_default();
+            let path = first.split_whitespace().nth(1).unwrap_or("/");
+            let body = if path == "/metrics" {
+                "cordon_profiles_total 6\ncordon_audit_events_buffered 3\ncordon_audit_events_blocked_total 1\ncordon_jobs_running 2\n".to_owned()
+            } else if path == "/api/v1/sandboxes" && first.starts_with("GET") {
+                format!("[{}]", record_json())
+            } else if path == "/api/v1/sandboxes" {
+                record_json()
+            } else if path.contains("/logs") {
+                "{\"lines\":[\"hello\"]}".to_owned()
+            } else if path.contains("/status")
+                || path.contains("/run")
+                || path.contains("/stop")
+                || (path.starts_with("/api/v1/sandboxes/") && path.contains("/snapshots"))
+            {
+                job_json()
+            } else if path.ends_with("/compile") {
+                "{\"profile_name\":\"ai-agent\"}".to_owned()
+            } else if path == "/health" {
+                "{\"status\":\"ok\"}".to_owned()
+            } else if path == "/health/readiness" {
+                "{\"status\":\"ready\"}".to_owned()
+            } else if path == "/api/v1/doctor" {
+                "{\"healthy\":true}".to_owned()
+            } else if path == "/api/v1/profiles" {
+                "{\"profiles\":[{\"name\":\"ai-agent\",\"description\":\"agent\"}]}".to_owned()
+            } else if path == "/api/v1/templates" {
+                "{\"templates\":[{\"slug\":\"opencode\",\"base_profile\":\"ai-agent\",\"summary\":\"s\",\"default_filename\":\"Cordonfile\"}]}".to_owned()
+            } else if path == "/api/v1/snapshots" && first.starts_with("GET") {
+                "{\"snapshots\":[{\"name\":\"warm-01\",\"directory\":\"/snap/warm-01\",\"vm_state_bytes\":1,\"memory_bytes\":2,\"modified_at\":null}]}".to_owned()
+            } else if path == "/api/v1/images" {
+                "{\"images\":[{\"kind\":\"kernel\",\"path\":\"/boot/vmlinux\",\"name\":\"vmlinux\",\"size_bytes\":3}]}".to_owned()
+            } else if path.contains("/events") && first.starts_with("GET") {
+                if path.starts_with("/api/v1/events") {
+                    "{\"events\":[]}".to_owned()
+                } else {
+                    "[]".to_owned()
+                }
+            } else if first.starts_with("DELETE") {
+                "{}".to_owned()
+            } else {
+                record_json()
+            };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    (format!("http://{addr}"), handle)
+}
+
+#[test]
+fn client_covers_crud_runtime_monitoring_and_inventory() {
+    let (base, handle) = spawn_mock();
+    let client = ApiClient::new(base.clone(), Some("token".to_owned()))
+        .unwrap_or_else(|e| panic!("client: {e}"));
+    let records = client.list_sandboxes().unwrap_or_else(|e| panic!("list: {e}"));
+    assert_eq!(records.len(), 1);
+    let form = SandboxForm::from_record(&records[0]);
+    assert_eq!(
+        client
+            .create_sandbox(&form)
+            .unwrap_or_else(|e| panic!("create: {e}"))
+            .name,
+        "demo"
+    );
+    assert_eq!(
+        client
+            .update_sandbox("id-1", &form, Some("running"))
+            .unwrap_or_else(|e| panic!("update: {e}"))
+            .name,
+        "demo"
+    );
+    assert!(client.delete_sandbox("id-1").is_ok());
+    assert!(client.compile_sandbox("id-1").is_ok());
+    assert_eq!(
+        client.run_sandbox("id-1").unwrap_or_else(|e| panic!("run: {e}")).status,
+        JobStatus::Running
+    );
+    assert_eq!(
+        client.stop_sandbox("id-1").unwrap_or_else(|e| panic!("stop: {e}")).status,
+        JobStatus::Running
+    );
+    assert!(client.sandbox_job("id-1").unwrap_or_default().is_some());
+    assert_eq!(
+        client.sandbox_logs("id-1", 10).unwrap_or_default(),
+        vec!["hello".to_owned()]
+    );
+    assert!(client.sandbox_events("id-1").is_ok());
+    assert!(client.events().is_ok());
+    assert!(client.health().is_ok());
+    assert!(client.readiness().is_ok());
+    assert!(client.doctor().is_ok());
+    assert_eq!(client.profiles().unwrap_or_default()[0].name, "ai-agent");
+    assert_eq!(client.templates().unwrap_or_default()[0].slug, "opencode");
+    let metrics = client.metrics().unwrap_or_default();
+    assert_eq!(metrics.profiles_total, 6);
+    assert_eq!(metrics.jobs_running, 2);
+    assert_eq!(client.snapshots().unwrap_or_default()[0].name, "warm-01");
+    assert_eq!(
+        client
+            .create_snapshot("id-1", "warm-01")
+            .unwrap_or_else(|e| panic!("snapshot: {e}"))
+            .job_id,
+        "job-1"
+    );
+    assert!(client.delete_snapshot("warm-01").is_ok());
+    assert_eq!(client.images().unwrap_or_default()[0].kind, "kernel");
+    assert_eq!(client.base(), base.trim_end_matches('/'));
+    drop(handle);
+}
+
+#[test]
+fn client_rejects_invalid_tokens() {
+    assert!(ApiClient::new("http://127.0.0.1:1", Some("bad\n".to_owned())).is_err());
+    assert!(ApiClient::new("http://127.0.0.1:1", None).is_ok());
+}

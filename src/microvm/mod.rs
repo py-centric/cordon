@@ -7,6 +7,7 @@
 mod attach;
 #[cfg(test)]
 mod attach_tests;
+mod bindings;
 pub mod escalation;
 mod kernel;
 pub mod sandboxd_bridge;

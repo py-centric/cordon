@@ -124,10 +124,11 @@ fn sandbox_config_compile_and_full_update_cover_branches() {
                 pids_max: Some(32),
                 microvm: Some(
                     serde_json::from_value(serde_json::json!({
-                        "backend": "firecracker",
+                        "backend": "qemu-microvm",
                         "vcpus": 1,
                         "memory_mib": 256,
-                        "disk_mode": "ephemeral-tmpfs"
+                        "disk_mode": "virtio-fs-live",
+                        "kernel_image": "/var/lib/cordon/kernels/test-vmlinux"
                     }))
                     .unwrap_or_else(|e| panic!("vm: {e}")),
                 ),
@@ -137,5 +138,103 @@ fn sandbox_config_compile_and_full_update_cover_branches() {
         .unwrap_or_else(|e| panic!("update: {e}"));
     assert_eq!(updated.profile, "untrusted-code");
     assert!(updated.microvm.is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn explicit_clear_flags_remove_optional_state_without_touching_other_fields() {
+    let (state, dir) = state();
+    let mut req = create_req("clearable");
+    req.config_content = Some("FROM ai-agent\nCMD /bin/true\n".to_owned());
+    req.config_format = Some("cordonfile".to_owned());
+    req.microvm = Some(
+        serde_json::from_value(serde_json::json!({
+            "backend": "firecracker",
+            "vcpus": 1,
+            "memory_mib": 256,
+            "disk_mode": "ephemeral-tmpfs",
+            "kernel_image": "/var/lib/cordon/kernels/test-vmlinux",
+            "rootfs_image": "/var/lib/cordon/images/test-rootfs.ext4"
+        }))
+        .unwrap_or_else(|e| panic!("vm: {e}")),
+    );
+    let created = state
+        .create_sandbox(req)
+        .unwrap_or_else(|e| panic!("create: {e}"));
+
+    let cleared = state
+        .update_sandbox(
+            &created.id,
+            SandboxUpdateRequest {
+                clear_config: true,
+                clear_microvm: true,
+                clear_memory_limit_mb: true,
+                clear_cpu_quota_percent: true,
+                clear_pids_max: true,
+                ..SandboxUpdateRequest::default()
+            },
+        )
+        .unwrap_or_else(|e| panic!("clear: {e}"));
+    assert!(cleared.config_content.is_none());
+    assert!(cleared.config_format.is_none());
+    assert!(cleared.microvm.is_none());
+    assert!(cleared.memory_limit_mb.is_none());
+    assert!(cleared.cpu_quota_percent.is_none());
+    assert!(cleared.pids_max.is_none());
+    assert_eq!(cleared.name, "clearable");
+    assert_eq!(cleared.command, vec!["true".to_owned()]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn runtime_status_updates_only_the_lifecycle_fields() {
+    let (state, dir) = state();
+    let created = state
+        .create_sandbox(create_req("runtime"))
+        .unwrap_or_else(|e| panic!("create: {e}"));
+    state
+        .set_sandbox_runtime_status(&created.id, SandboxStatus::Running, None)
+        .unwrap_or_else(|e| panic!("status: {e}"));
+    let running = state
+        .get_sandbox(&created.id)
+        .unwrap_or_else(|e| panic!("get: {e}"));
+    assert_eq!(running.status, SandboxStatus::Running);
+    assert_eq!(running.memory_limit_mb, Some(512));
+    assert_eq!(running.workspace, ".");
+    assert!(
+        state
+            .set_sandbox_runtime_status("missing", SandboxStatus::Error, None)
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn invalid_microvm_specs_are_rejected_before_persistence() {
+    let (state, dir) = state();
+    let mut req = create_req("bad-vm");
+    req.microvm = Some(
+        serde_json::from_value(serde_json::json!({
+            "backend": "qemu-microvm",
+            "disk_mode": "virtio-fs-live"
+        }))
+        .unwrap_or_else(|e| panic!("vm: {e}")),
+    );
+    assert!(state.create_sandbox(req).is_err());
+
+    let created = state
+        .create_sandbox(create_req("valid-vm"))
+        .unwrap_or_else(|e| panic!("create: {e}"));
+    let update = SandboxUpdateRequest {
+        microvm: Some(
+            serde_json::from_value(serde_json::json!({
+                "backend": "firecracker",
+                "disk_mode": "ephemeral-tmpfs"
+            }))
+            .unwrap_or_else(|e| panic!("vm: {e}")),
+        ),
+        ..SandboxUpdateRequest::default()
+    };
+    assert!(state.update_sandbox(&created.id, update).is_err());
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -108,17 +108,25 @@ pub fn supervise(
 
 fn run_vm(plan: &crate::domain::MicroVmExecutionPlan) -> Result<i32, CordonError> {
     let (virtiofsd, mut vmm) = vmm::start(plan)?;
-    let mut control = control::connect(plan.backend)?;
-    control::wait_ready(&mut control)?;
-    control::send_envelope(&mut control, &plan.envelope)?;
-    let code = control::wait_exit(&mut control);
+    let result = drive_guest(plan);
     let _ = vmm.kill();
     let _ = vmm.wait();
     if let Some(mut child) = virtiofsd {
         let _ = child.kill();
         let _ = child.wait();
     }
-    code
+    result
+}
+
+fn drive_guest(plan: &crate::domain::MicroVmExecutionPlan) -> Result<i32, CordonError> {
+    let mut control = control::connect(plan.backend)?;
+    control::wait_ready(&mut control)?;
+    if let Ok(name) = std::env::var("CORDON_VM_SNAPSHOT_CREATE") {
+        vmm::create_snapshot(&name)?;
+        return Ok(0);
+    }
+    control::send_envelope(&mut control, &plan.envelope)?;
+    control::wait_exit(&mut control)
 }
 
 fn random_entropy() -> Result<String, CordonError> {

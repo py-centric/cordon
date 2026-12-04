@@ -1,6 +1,7 @@
 //! Cordon GPUI desktop client: sandbox CRUD, configuration, monitoring, MicroVM planning.
 
 mod api;
+mod form;
 mod model;
 mod ui;
 

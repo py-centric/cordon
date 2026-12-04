@@ -1,302 +1,355 @@
-//! GPUI desktop workbench for Cordon sandbox CRUD and monitoring.
+//! GPUI desktop workbench for Cordon sandbox definitions, jobs, and MicroVMs.
 
-use gpui::{
-    Context, FocusHandle, KeyDownEvent, Render, Window, colors::Colors, div, prelude::*, px, rgb,
-};
+mod actions;
+mod actions_lifecycle;
+mod actions_ui;
+mod components;
+pub mod editor;
+mod types;
+mod form_view;
+mod panels;
+mod render;
+
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+use gpui::{ClipboardItem, Context, FocusHandle, KeyDownEvent, Window};
 use serde_json::Value;
 
-use crate::api::ApiClient;
-use crate::model::{SandboxForm, SandboxRecord};
+use crate::api::{ApiClient, ImageInfo, Job, Metrics, Profile, SnapshotInfo, Template};
+use crate::form::SandboxForm;
+use crate::model::{BACKENDS, CONFIG_FORMATS, DISK_MODES, SandboxRecord};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Field {
-    Name,
-    Profile,
-    Workspace,
-    Command,
-    Memory,
-    Cpu,
-    Pids,
-    Config,
-    VmBackend,
-    VmCpus,
-    VmMemory,
-    VmDisk,
-}
+pub use editor::TextEditor;
 
-impl Field {
-    const ALL: [Self; 12] = [
-        Self::Name,
-        Self::Profile,
-        Self::Workspace,
-        Self::Command,
-        Self::Memory,
-        Self::Cpu,
-        Self::Pids,
-        Self::Config,
-        Self::VmBackend,
-        Self::VmCpus,
-        Self::VmMemory,
-        Self::VmDisk,
-    ];
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Name => "Name",
-            Self::Profile => "Profile",
-            Self::Workspace => "Workspace",
-            Self::Command => "Command",
-            Self::Memory => "Memory MiB",
-            Self::Cpu => "CPU quota %",
-            Self::Pids => "PIDs max",
-            Self::Config => "Cordonfile",
-            Self::VmBackend => "MicroVM backend",
-            Self::VmCpus => "MicroVM vCPUs",
-            Self::VmMemory => "MicroVM MiB",
-            Self::VmDisk => "MicroVM disk mode",
-        }
-    }
-}
+pub use types::{ConfirmAction, Field, PanelTab};
 
 /// Main GPUI application state.
 pub struct CordonApp {
-    api: ApiClient,
-    form: SandboxForm,
-    sandboxes: Vec<SandboxRecord>,
-    selected: Option<usize>,
-    active_field: Field,
-    focus: FocusHandle,
-    status: String,
-    plan: Option<String>,
-    doctor: Option<String>,
-    events: Vec<String>,
+    pub(crate) api: ApiClient,
+    pub(crate) form: SandboxForm,
+    pub(crate) loaded: SandboxForm,
+    pub(crate) editors: BTreeMap<Field, TextEditor>,
+    pub(crate) search: TextEditor,
+    pub(crate) sandboxes: Vec<SandboxRecord>,
+    pub(crate) selected_id: Option<String>,
+    pub(crate) active_field: Field,
+    pub(crate) focus: FocusHandle,
+    pub(crate) status: String,
+    pub(crate) error: Option<String>,
+    pub(crate) busy: bool,
+    pub(crate) plan: Option<Value>,
+    pub(crate) doctor: Option<Value>,
+    pub(crate) events: Vec<Value>,
+    pub(crate) health: Option<Value>,
+    pub(crate) readiness: Option<Value>,
+    pub(crate) metrics: Option<Metrics>,
+    pub(crate) job: Option<Job>,
+    pub(crate) logs: Vec<String>,
+    pub(crate) profiles: Vec<Profile>,
+    pub(crate) templates: Vec<Template>,
+    pub(crate) snapshots: Vec<SnapshotInfo>,
+    pub(crate) images: Vec<ImageInfo>,
+    pub(crate) tab: PanelTab,
+    pub(crate) confirm: Option<ConfirmAction>,
+    pub(crate) last_refresh: Instant,
 }
 
 impl CordonApp {
-    /// Creates the application with a control-plane endpoint.
+    /// Creates the application and starts the 5 second polling loop.
     pub fn new(base: String, token: Option<String>, cx: &mut Context<Self>) -> Self {
         let api = ApiClient::new(base, token).unwrap_or_else(|e| {
             eprintln!("cordon-gpui: {e}");
             ApiClient::new("http://127.0.0.1:8095", None)
                 .unwrap_or_else(|_| panic!("cannot construct fallback API client"))
         });
+        let form = SandboxForm::default();
         let mut app = Self {
             api,
-            form: SandboxForm::default(),
+            loaded: form.clone(),
+            editors: Self::editors_for(&form),
+            search: TextEditor::new("", false),
+            form,
             sandboxes: Vec::new(),
-            selected: None,
+            selected_id: None,
             active_field: Field::Name,
             focus: cx.focus_handle(),
-            status: "Ready. Select a field and type; click buttons to act.".to_owned(),
+            status: "Connecting to the control plane...".to_owned(),
+            error: None,
+            busy: true,
             plan: None,
             doctor: None,
             events: Vec::new(),
+            health: None,
+            readiness: None,
+            metrics: None,
+            job: None,
+            logs: Vec::new(),
+            profiles: Vec::new(),
+            templates: Vec::new(),
+            snapshots: Vec::new(),
+            images: Vec::new(),
+            tab: PanelTab::Plan,
+            confirm: None,
+            last_refresh: Instant::now(),
         };
-        app.refresh();
+        app.refresh_async(cx, false);
+        app.start_polling(cx);
         app
     }
 
-    fn refresh(&mut self) {
-        match self.api.list_sandboxes() {
-            Ok(records) => {
-                self.sandboxes = records;
-                let health = self.api.health().map_or_else(
-                    |_| "control plane unavailable".to_owned(),
-                    |value| {
-                        value
-                            .get("status")
-                            .and_then(serde_json::Value::as_str)
-                            .unwrap_or("unknown")
-                            .to_owned()
-                    },
-                );
-                self.status = format!(
-                    "Loaded {} sandbox definition(s); control plane: {health}.",
-                    self.sandboxes.len()
-                );
+    fn editors_for(form: &SandboxForm) -> BTreeMap<Field, TextEditor> {
+        Field::ALL
+            .into_iter()
+            .map(|field| (field, TextEditor::new(Self::value(form, field), field.multiline())))
+            .collect()
+    }
+
+    fn value(form: &SandboxForm, field: Field) -> String {
+        match field {
+            Field::Search => String::new(),
+            Field::Name => form.name.clone(),
+            Field::Profile => form.profile.clone(),
+            Field::Workspace => form.workspace.clone(),
+            Field::Command => form.command.clone(),
+            Field::Memory => form.memory_limit_mb.clone(),
+            Field::Cpu => form.cpu_quota_percent.clone(),
+            Field::Pids => form.pids_max.clone(),
+            Field::Config => form.config_content.clone(),
+            Field::ConfigFormat => form.config_format.clone(),
+            Field::VmBackend => form.microvm.backend.clone(),
+            Field::VmCpus => form.microvm.vcpus.clone(),
+            Field::VmMemory => form.microvm.memory_mib.clone(),
+            Field::VmDisk => form.microvm.disk_mode.clone(),
+            Field::VmKernel => form.microvm.kernel_image.clone(),
+            Field::VmRootfs => form.microvm.rootfs_image.clone(),
+            Field::VmSnapshot => form.microvm.snapshot.clone(),
+            Field::VmDiskIops => form.microvm.disk_iops.clone(),
+            Field::VmDiskMib => form.microvm.disk_bandwidth_mib_s.clone(),
+            Field::VmNetMbit => form.microvm.net_bandwidth_mbit_s.clone(),
+        }
+    }
+
+    /// Copies editor text into the form model.
+    pub(crate) fn sync_form(&mut self) {
+        self.form.name = self.text(Field::Name);
+        self.form.profile = self.text(Field::Profile);
+        self.form.workspace = self.text(Field::Workspace);
+        self.form.command = self.text(Field::Command);
+        self.form.memory_limit_mb = self.text(Field::Memory);
+        self.form.cpu_quota_percent = self.text(Field::Cpu);
+        self.form.pids_max = self.text(Field::Pids);
+        self.form.config_content = self.text(Field::Config);
+        self.form.config_format = self.text(Field::ConfigFormat);
+        self.form.microvm.backend = self.text(Field::VmBackend);
+        self.form.microvm.vcpus = self.text(Field::VmCpus);
+        self.form.microvm.memory_mib = self.text(Field::VmMemory);
+        self.form.microvm.disk_mode = self.text(Field::VmDisk);
+        self.form.microvm.kernel_image = self.text(Field::VmKernel);
+        self.form.microvm.rootfs_image = self.text(Field::VmRootfs);
+        self.form.microvm.snapshot = self.text(Field::VmSnapshot);
+        self.form.microvm.disk_iops = self.text(Field::VmDiskIops);
+        self.form.microvm.disk_bandwidth_mib_s = self.text(Field::VmDiskMib);
+        self.form.microvm.net_bandwidth_mbit_s = self.text(Field::VmNetMbit);
+    }
+
+    /// Replaces all editors from a form.
+    pub(crate) fn load_form(&mut self, form: SandboxForm) {
+        self.editors = Self::editors_for(&form);
+        self.form = form;
+    }
+
+    /// Returns a field's text.
+    pub(crate) fn text(&self, field: Field) -> String {
+        if field == Field::Search {
+            return self.search.text().to_owned();
+        }
+        self.editors
+            .get(&field)
+            .map_or_else(String::new, |editor| editor.text().to_owned())
+    }
+
+    /// Sets a field's text.
+    pub(crate) fn set_text(&mut self, field: Field, value: impl Into<String>) {
+        if field == Field::Search {
+            self.search.set_text(value);
+            return;
+        }
+        if let Some(editor) = self.editors.get_mut(&field) {
+            editor.set_text(value);
+        }
+        self.sync_form();
+    }
+
+    /// True when the form differs from the loaded record.
+    pub(crate) fn dirty(&self) -> bool {
+        self.form != self.loaded
+    }
+
+    /// Selects a field and focuses the shared key handler.
+    pub(crate) fn focus_field(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+        self.active_field = field;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn cycle_field(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let fields = Field::ALL;
+        let index = fields
+            .iter()
+            .position(|field| *field == self.active_field)
+            .unwrap_or(0) as isize;
+        let next = (index + delta).rem_euclid(fields.len() as isize) as usize;
+        self.focus_field(fields[next], window, cx);
+    }
+
+    pub(crate) fn active_editor(&self) -> &TextEditor {
+        if self.active_field == Field::Search {
+            return &self.search;
+        }
+        self.editors
+            .get(&self.active_field)
+            .unwrap_or_else(|| self.editors.get(&Field::Name).expect("name editor"))
+    }
+
+    fn active_editor_mut(&mut self) -> &mut TextEditor {
+        if self.active_field == Field::Search {
+            return &mut self.search;
+        }
+        if self.editors.contains_key(&self.active_field) {
+            return self
+                .editors
+                .get_mut(&self.active_field)
+                .expect("active editor");
+        }
+        self.editors.get_mut(&Field::Name).expect("name editor")
+    }
+
+    fn handle_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            if event.keystroke.key == "escape" {
+                self.confirm = None;
+                cx.notify();
             }
-            Err(err) => self.status = err,
+            return;
         }
-    }
-
-    fn selected_id(&self) -> Option<String> {
-        self.selected
-            .and_then(|index| self.sandboxes.get(index))
-            .map(|record| record.id.clone())
-    }
-
-    fn select(&mut self, index: usize) {
-        if let Some(record) = self.sandboxes.get(index) {
-            self.form = SandboxForm::from_record(record);
-            self.selected = Some(index);
-            self.status = format!("Selected '{}'.", record.name);
-            self.plan = None;
-        }
-    }
-
-    fn create(&mut self) {
-        match self.api.create_sandbox(&self.form) {
-            Ok(record) => {
-                self.status = format!("Created '{}'.", record.name);
-                self.refresh();
-                if let Some(index) = self.sandboxes.iter().position(|item| item.id == record.id) {
-                    self.selected = Some(index);
+        let key = event.keystroke.key.as_str();
+        let modifiers = event.keystroke.modifiers;
+        let command = modifiers.control || modifiers.platform;
+        if command {
+            match key {
+                "a" => self.active_editor_mut().select_all(),
+                "c" => {
+                    if let Some(text) = self.active_editor().selected_text() {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+                    }
                 }
+                "x" => {
+                    if let Some(text) = self.active_editor_mut().cut() {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        self.sync_form();
+                    }
+                }
+                "v" => {
+                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                        self.active_editor_mut().insert(&text);
+                        self.sync_form();
+                    }
+                }
+                "z" => {
+                    self.active_editor_mut().undo();
+                    self.sync_form();
+                }
+                "s" => self.save(cx),
+                _ => {}
             }
-            Err(err) => self.status = err,
-        }
-    }
-
-    fn save(&mut self) {
-        let Some(id) = self.selected_id() else {
-            self.status = "Select a sandbox before saving.".to_owned();
-            return;
-        };
-        match self.api.update_sandbox(&id, &self.form, None) {
-            Ok(record) => {
-                self.status = format!("Saved '{}'.", record.name);
-                self.refresh();
-            }
-            Err(err) => self.status = err,
-        }
-    }
-
-    fn set_status(&mut self, status: &str) {
-        let Some(id) = self.selected_id() else {
-            self.status = "Select a sandbox first.".to_owned();
-            return;
-        };
-        match self.api.update_sandbox(&id, &self.form, Some(status)) {
-            Ok(record) => {
-                self.status = format!("Sandbox '{}' -> {}.", record.name, record.status.label());
-                self.refresh();
-            }
-            Err(err) => self.status = err,
-        }
-    }
-
-    fn delete(&mut self) {
-        let Some(id) = self.selected_id() else {
-            self.status = "Select a sandbox first.".to_owned();
-            return;
-        };
-        match self.api.delete_sandbox(&id) {
-            Ok(()) => {
-                self.selected = None;
-                self.form = SandboxForm::default();
-                self.plan = None;
-                self.status = "Sandbox deleted.".to_owned();
-                self.refresh();
-            }
-            Err(err) => self.status = err,
-        }
-    }
-
-    fn compile(&mut self) {
-        let Some(id) = self.selected_id() else {
-            self.status = "Select a sandbox first.".to_owned();
-            return;
-        };
-        match self.api.compile_sandbox(&id) {
-            Ok(plan) => {
-                self.plan = Some(pretty_json(&plan));
-                self.status = "Launch plan compiled.".to_owned();
-            }
-            Err(err) => self.status = err,
-        }
-    }
-
-    fn load_doctor(&mut self) {
-        match self.api.doctor() {
-            Ok(report) => {
-                self.doctor = Some(pretty_json(&report));
-                self.status = "Doctor report refreshed.".to_owned();
-            }
-            Err(err) => self.status = err,
-        }
-    }
-
-    fn load_events(&mut self) {
-        let result = self
-            .selected_id()
-            .map_or_else(|| self.api.events(), |id| self.api.sandbox_events(&id));
-        match result {
-            Ok(events) => {
-                self.events = events.iter().map(pretty_json).collect();
-                self.status = format!("Loaded {} audit event(s).", self.events.len());
-            }
-            Err(err) => self.status = err,
-        }
-    }
-
-    fn field_value_mut(&mut self, field: Field) -> &mut String {
-        match field {
-            Field::Name => &mut self.form.name,
-            Field::Profile => &mut self.form.profile,
-            Field::Workspace => &mut self.form.workspace,
-            Field::Command => &mut self.form.command,
-            Field::Memory => &mut self.form.memory_limit_mb,
-            Field::Cpu => &mut self.form.cpu_quota_percent,
-            Field::Pids => &mut self.form.pids_max,
-            Field::Config => &mut self.form.config_content,
-            Field::VmBackend => &mut self.form.microvm_backend,
-            Field::VmCpus => &mut self.form.microvm_vcpus,
-            Field::VmMemory => &mut self.form.microvm_memory_mib,
-            Field::VmDisk => &mut self.form.microvm_disk_mode,
-        }
-    }
-
-    fn field_value(&self, field: Field) -> &str {
-        match field {
-            Field::Name => &self.form.name,
-            Field::Profile => &self.form.profile,
-            Field::Workspace => &self.form.workspace,
-            Field::Command => &self.form.command,
-            Field::Memory => &self.form.memory_limit_mb,
-            Field::Cpu => &self.form.cpu_quota_percent,
-            Field::Pids => &self.form.pids_max,
-            Field::Config => &self.form.config_content,
-            Field::VmBackend => &self.form.microvm_backend,
-            Field::VmCpus => &self.form.microvm_vcpus,
-            Field::VmMemory => &self.form.microvm_memory_mib,
-            Field::VmDisk => &self.form.microvm_disk_mode,
-        }
-    }
-
-    fn handle_key(&mut self, event: &KeyDownEvent) {
-        if event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
+            cx.notify();
             return;
         }
-        match event.keystroke.key.as_str() {
-            "backspace" => {
-                self.field_value_mut(self.active_field).pop();
+        match key {
+            "backspace" => self.active_editor_mut().backspace(),
+            "delete" => self.active_editor_mut().delete(),
+            "left" => self.active_editor_mut().left(modifiers.shift),
+            "right" => self.active_editor_mut().right(modifiers.shift),
+            "up" => self.active_editor_mut().up(modifiers.shift),
+            "down" => self.active_editor_mut().down(modifiers.shift),
+            "home" => self.active_editor_mut().home(modifiers.shift),
+            "end" => self.active_editor_mut().end(modifiers.shift),
+            "tab" => {
+                self.cycle_field(if modifiers.shift { -1 } else { 1 }, window, cx);
+                return;
             }
-            "space" => self.field_value_mut(self.active_field).push(' '),
-            "enter" => self.save(),
-            key if key.chars().count() == 1 => {
-                self.field_value_mut(self.active_field).push_str(key);
+            "escape" => {
+                self.error = None;
+                self.confirm = None;
             }
+            "enter" if self.active_editor().multiline() => self.active_editor_mut().insert("\n"),
+            "enter" => {
+                self.save(cx);
+                return;
+            }
+            "space" => self.active_editor_mut().insert(" "),
+            key if key.chars().count() == 1 => self.active_editor_mut().insert(key),
             _ => {}
         }
+        self.sync_form();
+        cx.notify();
     }
 
-    fn button(id: &'static str, label: &'static str, accent: bool) -> gpui::Stateful<gpui::Div> {
-        let base = if accent { rgb(0x2f6feb) } else { rgb(0x30363d) };
-        div()
-            .id(id)
-            .px_3()
-            .py_1()
-            .rounded_md()
-            .bg(base)
-            .text_color(rgb(0xffffff))
-            .cursor_pointer()
-            .hover(|style| style.opacity(0.9))
-            .child(label)
+    pub(crate) fn select_options(&self, field: Field) -> Vec<String> {
+        match field {
+            Field::Profile => {
+                if self.profiles.is_empty() {
+                    vec![
+                        "ai-agent".to_owned(),
+                        "untrusted-code".to_owned(),
+                        "package-build".to_owned(),
+                        "network-audit".to_owned(),
+                        "airgapped".to_owned(),
+                    ]
+                } else {
+                    self.profiles.iter().map(|profile| profile.name.clone()).collect()
+                }
+            }
+            Field::VmBackend => BACKENDS
+                .iter()
+                .filter(|backend| **backend != "native-bwrap")
+                .map(|backend| (*backend).to_owned())
+                .collect(),
+            Field::VmDisk => {
+                let backend = self.text(Field::VmBackend);
+                DISK_MODES
+                    .iter()
+                    .filter(|mode| {
+                        (backend != "firecracker" || **mode != "virtio-fs-live")
+                            && (backend != "qemu-microvm" || **mode != "snapshot-restore")
+                            && (backend != "krun" || **mode == "virtio-fs-live")
+                    })
+                    .map(|mode| (*mode).to_owned())
+                    .collect()
+            }
+            Field::ConfigFormat => CONFIG_FORMATS.iter().map(|format| (*format).to_owned()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub(crate) fn filtered_sandboxes(&self) -> Vec<SandboxRecord> {
+        let query = self.search.text().trim().to_lowercase();
+        self.sandboxes
+            .iter()
+            .filter(|record| {
+                query.is_empty()
+                    || record.name.to_lowercase().contains(&query)
+                    || record.profile.to_lowercase().contains(&query)
+                    || record.id.to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect()
     }
 }
 
-fn pretty_json(value: &Value) -> String {
-    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
+impl gpui::Render for CordonApp {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        render::render(self, window, cx)
+    }
 }
-
-mod render;

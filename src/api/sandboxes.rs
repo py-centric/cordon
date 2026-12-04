@@ -4,13 +4,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use chrono::Utc;
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::{CompileConfigRequest, CompileLaunchRequest, CordonControlPlane};
 use crate::config::CordonEnvironmentConfig;
 use crate::domain::{
-    AuditEvent, EnforcementPlane, RawMicroVmSpec, SandboxLaunchPlan, Severity, Verdict,
+    AuditEvent, EnforcementPlane, MicroVmSpec, RawMicroVmSpec, SandboxLaunchPlan, Severity, Verdict,
 };
 use crate::error::CordonError;
 use crate::ports::AuditSinkPort;
@@ -19,132 +18,9 @@ mod store;
 
 pub use store::SandboxStore;
 
-/// Administrative lifecycle state of a stored sandbox definition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum SandboxStatus {
-    /// Definition is valid and ready to compile.
-    #[default]
-    Configured,
-    /// An operator marked the sandbox as running.
-    Running,
-    /// An operator stopped the sandbox.
-    Stopped,
-    /// The last operation failed.
-    Error,
-}
-
-/// Persisted sandbox definition managed through `/api/v1/sandboxes`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SandboxRecord {
-    /// Stable UUID.
-    pub id: String,
-    /// Human-readable name.
-    pub name: String,
-    /// Built-in workload profile slug.
-    pub profile: String,
-    /// Workspace path bound into the sandbox.
-    pub workspace: String,
-    /// Optional Cordonfile/TOML/JSON configuration content.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub config_content: Option<String>,
-    /// Configuration format when `config_content` is present.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub config_format: Option<String>,
-    /// Command executed inside the sandbox.
-    pub command: Vec<String>,
-    /// Optional memory budget in MiB.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory_limit_mb: Option<u32>,
-    /// Optional CPU quota percentage.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cpu_quota_percent: Option<u32>,
-    /// Optional maximum task count.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pids_max: Option<u32>,
-    /// Optional Gate 3.5 MicroVM specification.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub microvm: Option<RawMicroVmSpec>,
-    /// Administrative lifecycle state.
-    pub status: SandboxStatus,
-    /// Last operation error, when `status` is `error`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_error: Option<String>,
-    /// Creation timestamp.
-    pub created_at: String,
-    /// Last update timestamp.
-    pub updated_at: String,
-}
-
-/// Payload for creating a sandbox.
-#[derive(Debug, Clone, Deserialize)]
-pub struct SandboxCreateRequest {
-    /// Human-readable name.
-    pub name: String,
-    /// Built-in profile slug.
-    pub profile: String,
-    /// Workspace path.
-    pub workspace: String,
-    /// Optional configuration content.
-    #[serde(default)]
-    pub config_content: Option<String>,
-    /// Optional configuration format.
-    #[serde(default)]
-    pub config_format: Option<String>,
-    /// Optional command override.
-    #[serde(default)]
-    pub command: Vec<String>,
-    /// Optional memory budget in MiB.
-    #[serde(default)]
-    pub memory_limit_mb: Option<u32>,
-    /// Optional CPU quota percentage.
-    #[serde(default)]
-    pub cpu_quota_percent: Option<u32>,
-    /// Optional maximum task count.
-    #[serde(default)]
-    pub pids_max: Option<u32>,
-    /// Optional MicroVM specification.
-    #[serde(default)]
-    pub microvm: Option<RawMicroVmSpec>,
-}
-
-/// Payload for updating a sandbox. Omitted fields are unchanged.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct SandboxUpdateRequest {
-    /// New name.
-    #[serde(default)]
-    pub name: Option<String>,
-    /// New profile slug.
-    #[serde(default)]
-    pub profile: Option<String>,
-    /// New workspace.
-    #[serde(default)]
-    pub workspace: Option<String>,
-    /// New configuration content.
-    #[serde(default)]
-    pub config_content: Option<String>,
-    /// New configuration format.
-    #[serde(default)]
-    pub config_format: Option<String>,
-    /// New command.
-    #[serde(default)]
-    pub command: Option<Vec<String>>,
-    /// New memory budget.
-    #[serde(default)]
-    pub memory_limit_mb: Option<u32>,
-    /// New CPU quota.
-    #[serde(default)]
-    pub cpu_quota_percent: Option<u32>,
-    /// New task limit.
-    #[serde(default)]
-    pub pids_max: Option<u32>,
-    /// New MicroVM specification.
-    #[serde(default)]
-    pub microvm: Option<RawMicroVmSpec>,
-    /// New administrative status.
-    #[serde(default)]
-    pub status: Option<SandboxStatus>,
-}
+pub use super::sandbox_models::{
+    SandboxCreateRequest, SandboxRecord, SandboxStatus, SandboxUpdateRequest,
+};
 
 impl CordonControlPlane {
     /// Returns a control plane backed by a persistent sandbox store.
@@ -175,6 +51,9 @@ impl CordonControlPlane {
             return Err(CordonError::InvalidInput(
                 "sandbox workspace must not be empty".to_owned(),
             ));
+        }
+        if let Some(ref microvm) = req.microvm {
+            validate_microvm(microvm)?;
         }
         let now = Utc::now().to_rfc3339();
         let record = SandboxRecord {
@@ -224,6 +103,9 @@ impl CordonControlPlane {
         if let Some(profile) = &req.profile {
             self.get_profile(profile)?;
         }
+        if let Some(ref microvm) = req.microvm {
+            validate_microvm(microvm)?;
+        }
         let updated = self.sandboxes.with_records(|records| {
             let record = records.iter_mut().find(|record| record.id == id)?;
             if let Some(name) = req.name {
@@ -235,6 +117,10 @@ impl CordonControlPlane {
             if let Some(workspace) = req.workspace {
                 record.workspace = workspace;
             }
+            if req.clear_config {
+                record.config_content = None;
+                record.config_format = None;
+            }
             if let Some(config) = req.config_content {
                 record.config_content = Some(config);
             }
@@ -244,16 +130,24 @@ impl CordonControlPlane {
             if let Some(command) = req.command {
                 record.command = command;
             }
-            if let Some(limit) = req.memory_limit_mb {
+            if req.clear_memory_limit_mb {
+                record.memory_limit_mb = None;
+            } else if let Some(limit) = req.memory_limit_mb {
                 record.memory_limit_mb = Some(limit);
             }
-            if let Some(limit) = req.cpu_quota_percent {
+            if req.clear_cpu_quota_percent {
+                record.cpu_quota_percent = None;
+            } else if let Some(limit) = req.cpu_quota_percent {
                 record.cpu_quota_percent = Some(limit);
             }
-            if let Some(limit) = req.pids_max {
+            if req.clear_pids_max {
+                record.pids_max = None;
+            } else if let Some(limit) = req.pids_max {
                 record.pids_max = Some(limit);
             }
-            if let Some(microvm) = req.microvm {
+            if req.clear_microvm {
+                record.microvm = None;
+            } else if let Some(microvm) = req.microvm {
                 record.microvm = Some(microvm);
             }
             if let Some(status) = req.status {
@@ -276,6 +170,28 @@ impl CordonControlPlane {
             &updated.id,
         ));
         Ok(updated)
+    }
+
+    /// Updates the runtime status without replacing the stored definition.
+    pub fn set_sandbox_runtime_status(
+        &self,
+        id: &str,
+        status: SandboxStatus,
+        last_error: Option<String>,
+    ) -> Result<(), CordonError> {
+        let updated = self.sandboxes.with_records(|records| {
+            let record = records.iter_mut().find(|record| record.id == id)?;
+            record.status = status;
+            record.last_error = last_error;
+            record.updated_at = Utc::now().to_rfc3339();
+            Some(record.clone())
+        });
+        if updated.is_none() {
+            return Err(CordonError::InvalidInput(format!(
+                "sandbox '{id}' not found"
+            )));
+        }
+        self.sandboxes.persist(&self.list_sandboxes())
     }
 
     /// Deletes a sandbox definition.
@@ -338,6 +254,11 @@ impl CordonControlPlane {
         }
         Ok(plan)
     }
+}
+
+fn validate_microvm(raw: &RawMicroVmSpec) -> Result<(), CordonError> {
+    let home = std::env::var("HOME").ok();
+    MicroVmSpec::from_raw_with_home(raw, home.as_deref()).map(|_| ())
 }
 
 fn validate_name(name: &str) -> Result<(), CordonError> {

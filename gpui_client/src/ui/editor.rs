@@ -1,0 +1,282 @@
+//! Small, testable text editor used by the GPUI form fields.
+
+/// One undo checkpoint.
+#[derive(Debug, Clone)]
+struct Snapshot {
+    text: String,
+    cursor: usize,
+    anchor: Option<usize>,
+}
+
+/// Cursor and selection state for a text field.
+#[derive(Debug, Clone)]
+pub struct TextEditor {
+    text: String,
+    cursor: usize,
+    anchor: Option<usize>,
+    multiline: bool,
+    undo: Vec<Snapshot>,
+}
+
+impl TextEditor {
+    /// Creates an editor.
+    #[must_use]
+    pub fn new(text: impl Into<String>, multiline: bool) -> Self {
+        let text = text.into();
+        let cursor = text.len();
+        Self {
+            text,
+            cursor,
+            anchor: None,
+            multiline,
+            undo: Vec::new(),
+        }
+    }
+
+    /// Replaces the text and moves the cursor to the end.
+    pub fn set_text(&mut self, text: impl Into<String>) {
+        self.text = text.into();
+        self.cursor = self.text.len();
+        self.anchor = None;
+        self.undo.clear();
+    }
+
+    /// Current text.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// True when the field accepts newlines.
+    #[must_use]
+    pub const fn multiline(&self) -> bool {
+        self.multiline
+    }
+
+    /// Cursor byte offset.
+    #[cfg(test)]
+    #[must_use]
+    pub const fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    /// Returns the selected range, normalized.
+    #[must_use]
+    pub fn selection(&self) -> Option<(usize, usize)> {
+        self.anchor.map(|anchor| {
+            if anchor <= self.cursor {
+                (anchor, self.cursor)
+            } else {
+                (self.cursor, anchor)
+            }
+        })
+    }
+
+    /// Selected text.
+    #[must_use]
+    pub fn selected_text(&self) -> Option<&str> {
+        self.selection().map(|(start, end)| &self.text[start..end])
+    }
+
+    /// Returns the display text with a caret marker at the cursor.
+    #[must_use]
+    pub fn display_text(&self) -> String {
+        let mut display = String::with_capacity(self.text.len() + 1);
+        display.push_str(&self.text[..self.cursor]);
+        display.push('\u{258f}');
+        display.push_str(&self.text[self.cursor..]);
+        display
+    }
+
+    /// Inserts text, replacing any selection.
+    pub fn insert(&mut self, value: &str) {
+        self.checkpoint();
+        self.delete_selection();
+        self.text.insert_str(self.cursor, value);
+        self.cursor += value.len();
+        self.anchor = None;
+    }
+
+    /// Backspace.
+    pub fn backspace(&mut self) {
+        if self.selection().is_some() {
+            self.checkpoint();
+            self.delete_selection();
+            return;
+        }
+        let Some(previous) = self.text[..self.cursor].chars().next_back() else {
+            return;
+        };
+        self.checkpoint();
+        self.cursor -= previous.len_utf8();
+        self.text.remove(self.cursor);
+    }
+
+    /// Delete forward.
+    pub fn delete(&mut self) {
+        if self.selection().is_some() {
+            self.checkpoint();
+            self.delete_selection();
+            return;
+        }
+        if self.cursor >= self.text.len() {
+            return;
+        }
+        self.checkpoint();
+        self.text.remove(self.cursor);
+    }
+
+    /// Moves left.
+    pub fn left(&mut self, extend: bool) {
+        self.begin_selection(extend);
+        if let Some(previous) = self.text[..self.cursor].chars().next_back() {
+            self.cursor -= previous.len_utf8();
+        }
+        self.finish_selection(extend);
+    }
+
+    /// Moves right.
+    pub fn right(&mut self, extend: bool) {
+        self.begin_selection(extend);
+        if let Some(next) = self.text[self.cursor..].chars().next() {
+            self.cursor += next.len_utf8();
+        }
+        self.finish_selection(extend);
+    }
+
+    /// Moves to the start of the current line.
+    pub fn home(&mut self, extend: bool) {
+        self.begin_selection(extend);
+        self.cursor = self.line_start();
+        self.finish_selection(extend);
+    }
+
+    /// Moves to the end of the current line.
+    pub fn end(&mut self, extend: bool) {
+        self.begin_selection(extend);
+        self.cursor = self.line_end();
+        self.finish_selection(extend);
+    }
+
+    /// Moves up one line, preserving the column where possible.
+    pub fn up(&mut self, extend: bool) {
+        if !self.multiline {
+            return;
+        }
+        self.begin_selection(extend);
+        let column = self.text[self.line_start()..self.cursor].chars().count();
+        if self.line_start() == 0 {
+            self.cursor = 0;
+        } else {
+            let previous_end = self.line_start() - 1;
+            let previous_start = self.text[..previous_end]
+                .rfind('\n')
+                .map_or(0, |index| index + 1);
+            self.cursor = char_offset(&self.text[previous_start..previous_end], column) + previous_start;
+        }
+        self.finish_selection(extend);
+    }
+
+    /// Moves down one line, preserving the column where possible.
+    pub fn down(&mut self, extend: bool) {
+        if !self.multiline {
+            return;
+        }
+        self.begin_selection(extend);
+        let column = self.text[self.line_start()..self.cursor].chars().count();
+        let end = self.line_end();
+        if end == self.text.len() {
+            self.cursor = end;
+        } else {
+            let next_start = end + 1;
+            let next_end = self.text[next_start..]
+                .find('\n')
+                .map_or(self.text.len(), |index| next_start + index);
+            self.cursor = char_offset(&self.text[next_start..next_end], column) + next_start;
+        }
+        self.finish_selection(extend);
+    }
+
+    /// Selects everything.
+    pub fn select_all(&mut self) {
+        self.anchor = Some(0);
+        self.cursor = self.text.len();
+    }
+
+    /// Removes the selection and returns it.
+    pub fn cut(&mut self) -> Option<String> {
+        let selected = self.selected_text()?.to_owned();
+        self.checkpoint();
+        self.delete_selection();
+        Some(selected)
+    }
+
+    /// Undoes the last mutation.
+    pub fn undo(&mut self) {
+        if let Some(snapshot) = self.undo.pop() {
+            self.text = snapshot.text;
+            self.cursor = snapshot.cursor;
+            self.anchor = snapshot.anchor;
+        }
+    }
+
+    /// Returns true when the editor is empty.
+    #[cfg(test)]
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.text.trim().is_empty()
+    }
+
+    fn checkpoint(&mut self) {
+        self.undo.push(Snapshot {
+            text: self.text.clone(),
+            cursor: self.cursor,
+            anchor: self.anchor,
+        });
+        if self.undo.len() > 200 {
+            self.undo.remove(0);
+        }
+    }
+
+    fn delete_selection(&mut self) {
+        if let Some((start, end)) = self.selection() {
+            self.text.replace_range(start..end, "");
+            self.cursor = start;
+            self.anchor = None;
+        }
+    }
+
+    fn begin_selection(&mut self, extend: bool) {
+        if extend && self.anchor.is_none() {
+            self.anchor = Some(self.cursor);
+        }
+    }
+
+    fn finish_selection(&mut self, extend: bool) {
+        if !extend {
+            self.anchor = None;
+        }
+    }
+
+    fn line_start(&self) -> usize {
+        self.text[..self.cursor]
+            .rfind('\n')
+            .map_or(0, |index| index + 1)
+    }
+
+    fn line_end(&self) -> usize {
+        self.text[self.cursor..]
+            .find('\n')
+            .map_or(self.text.len(), |index| self.cursor + index)
+    }
+}
+
+fn char_offset(text: &str, column: usize) -> usize {
+    text.char_indices()
+        .nth(column)
+        .map_or(text.len(), |(index, _)| index)
+}
+
+#[cfg(test)]
+#[path = "editor_tests.rs"]
+mod tests;

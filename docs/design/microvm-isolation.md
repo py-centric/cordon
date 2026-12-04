@@ -241,7 +241,7 @@ VM_SNAPSHOT python-warm
 ```
 Unknown keys are errors, never silently ignored. Both formats round-trip through `to_toml_string` and `to_cordonfile_string`.
 
-**CLI:** `--vm-backend`, `--vm-vcpus`, `--vm-memory`, `--vm-disk-mode`, `--vm-kernel`, `--vm-rootfs`, `--vm-snapshot`, `--vm-workspace-cap`. Subcommands: `cordon vm snapshot {create,restore,list,rm}` and `cordon render-apparmor -p <slug> --microvm`. CLI flags override Cordonfile values. `--dry-run` prints the full plan, including the VMM argv and the Firecracker API sequence.
+**CLI:** `--vm-backend`, `--vm-vcpus`, `--vm-memory`, `--vm-disk-mode`, `--vm-kernel`, `--vm-rootfs`, `--vm-snapshot`, `--vm-workspace-cap`. CLI flags override Cordonfile values. `--dry-run` prints the full plan, including the VMM argv and the Firecracker API sequence. Named snapshots are managed through the control plane (`POST /api/v1/sandboxes/{id}/snapshots`, `GET /api/v1/snapshots`, `DELETE /api/v1/snapshots/{name}`); the supervisor writes a snapshot when `CORDON_VM_SNAPSHOT_CREATE` is forwarded and restores one through `disk_mode = "snapshot-restore"`.
 
 **API:** `POST /api/v1/compile` and `POST /api/v1/compile-config` accept an optional `vm` object and return `microvm` in the plan. All existing request and response shapes are unchanged.
 

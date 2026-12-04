@@ -65,6 +65,11 @@ async fn control_plane_serves_openapi_probes_metrics_and_validates_idempotency_k
         "/api/v1/events",
         "/api/v1/apparmor/ai-agent",
         "/api/v1/network/ai-agent",
+        "/api/v1/snapshots",
+        "/api/v1/images",
+        "/api/v1/jobs",
+        "/api/v1/sandboxes/missing/status",
+        "/api/v1/sandboxes/missing/logs",
     ] {
         let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
         let resp = send_raw(addr, &req).await;

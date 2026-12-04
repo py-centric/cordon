@@ -2,6 +2,8 @@
 //!
 //! Engineered and Governed by PyCentric under `ADR-L0-SEC-02`.
 
+#![recursion_limit = "256"]
+
 pub mod api;
 pub mod apparmor;
 pub mod cli;
