@@ -267,6 +267,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn overlays_have_no_unknown_keys_and_every_key_resolves() {
+        for (key, _) in AF.iter().chain(ZU.iter()) {
+            assert!(lookup(EN, key).is_some(), "unknown overlay key: {key}");
+        }
+        for (key, value) in EN {
+            assert!(!value.is_empty(), "empty English value for {key}");
+            for locale in [Locale::En, Locale::Af, Locale::Zu] {
+                assert!(!tr(locale, key).is_empty(), "missing {key} for {locale:?}");
+            }
+        }
+    }
+
+    #[test]
     fn locales_cycle_and_known_keys_translate() {
         assert_eq!(Locale::En.next(), Locale::Af);
         assert_eq!(Locale::Af.next(), Locale::Zu);
