@@ -1,0 +1,307 @@
+.TH CORDON 1 "2026-12-04" "cordon 1.0.0" "User Commands"
+.SH NAME
+cordon \- universal 5-gate host sandbox and L3-L7 network inspection engine
+.SH SYNOPSIS
+.B cordon
+[\fIGLOBAL OPTIONS\fR] \fICOMMAND\fR [\fIOPTIONS\fR] [\fIARGV\fR...]
+.SH DESCRIPTION
+.B cordon
+runs untrusted commands inside a layered Linux sandbox. The five gates combine
+Bubblewrap namespaces, AppArmor 4.0 mandatory access control, a dedicated
+network namespace, a Layer 7 HTTP/HTTPS inspection proxy, and optional KVM
+MicroVM isolation.
+.PP
+The default backend is native Bubblewrap. Gate 3.5 MicroVM execution is enabled
+with
+.B \-\-vm\-backend
+and requires a guest kernel, a root filesystem image for block modes, and the
+matching VMM helpers.
+.PP
+All commands accept the global options
+.B \-\-json
+and
+.BR \-\-allow\-reserved\-env .
+Workspace plugin manifests are denied unless
+.B \-\-allow\-workspace\-plugins
+is supplied.
+.SH COMMANDS
+.TP
+.B run
+Compile and execute, or dry-run, a command or reproducible configuration inside
+the sandbox. Alias:
+.BR exec .
+.TP
+.B shell
+Launch an interactive sandboxed
+.B /bin/bash \-\-norc
+shell.
+.TP
+.B repl
+Start the interactive sandbox control and execution REPL.
+.TP
+.B profiles
+List the built-in workload profiles.
+.TP
+.B groups
+List command and directory groups available to profiles and configs.
+.TP
+.B plugin
+Manage the tmux-style Cordon plugin ecosystem. Alias:
+.BR plugins .
+.TP
+.B config
+Manage
+.IR Cordonfile ,
+.IR Cordonfile.toml ,
+and
+.I cordon.json
+configurations. Subcommands:
+.BR list-templates ,
+.BR init ,
+.BR validate .
+.TP
+.B inspect-cmd
+Compile and print the Bubblewrap and network namespace launch plan without
+executing the workload.
+.TP
+.B render-apparmor
+Render the AppArmor 4.0 profile for a workload profile. Use
+.B \-\-microvm
+for the Gate 3.5 variant.
+.TP
+.B render-netns
+Render idempotent
+.BR ip ,
+.BR veth ,
+and
+.B iptables
+provisioning commands.
+.TP
+.B vm
+Gate 3.5 MicroVM operations. The supervisor is normally invoked by
+.BR "cordon run" ;
+this command group is reserved for internal and diagnostic use.
+.TP
+.B evaluate-url
+Evaluate an outbound URL against domain, DNS-over-HTTPS, method, and secret
+leak rules.
+.TP
+.B doctor
+Verify host kernel LSM support, KVM, VMM helpers, and sandbox toolchain
+binaries.
+.TP
+.B serve
+Start the axum HTTP control plane and web dashboard.
+.TP
+.B l7-proxy
+Start the Gate 4 Layer 7 HTTP/HTTPS policy enforcement proxy.
+.TP
+.B tui
+Launch the interactive ratatui terminal UI. Use
+.B \-\-snapshot
+for a single non-interactive frame.
+.TP
+.B completions
+Generate Bash, Zsh, Fish, Elvish, or PowerShell completion scripts.
+.SH "RUN OPTIONS"
+.TP
+.BR \-p ", " \-\-profile " " \fIPROFILE\fR
+Workload profile:
+.BR ai-agent ,
+.BR untrusted-code ,
+.BR package-build ,
+.BR network-audit ,
+.BR gui-desktop ,
+or
+.BR airgapped .
+Default:
+.BR ai-agent .
+.TP
+.BR \-f ", " \-\-config " " \fIPATH\fR
+Load a
+.IR Cordonfile ,
+.IR Cordonfile.toml ,
+or
+.I cordon.json
+configuration.
+.TP
+.BR \-w ", " \-\-workspace " " \fIPATH\fR
+Bind a workspace directory inside the sandbox.
+.TP
+.BR \-v ", " \-\-volume " " \fIHOST_PATH\fR[:\fIro\fR|\fIrw\fR]
+Add a Docker-style volume mount. Read-only is the default.
+.TP
+.B \-\-bind-ro \fIPATH\fR
+Bind an additional host path read-only.
+.TP
+.B \-\-bind-rw \fIPATH\fR
+Bind an additional host path read-write.
+.TP
+.B \-\-mask-bin \fIPATH\fR
+Mask a host binary with
+.BR /dev/null .
+.TP
+.B \-\-allow-bin \fINAME\fR
+Expose a masked host binary by name.
+.TP
+.B \-\-allow-group \fIGROUP\fR
+Enable a command group such as
+.BR coreutils ,
+.BR search-tools ,
+or
+.BR python-uv .
+.TP
+.B \-\-mount-group \fIGROUP\fR
+Mount a directory group such as
+.BR xdg-config ,
+.BR agent-state ,
+or
+.BR toolchain-caches .
+.TP
+.BR \-e ", " \-\-env " " \fIKEY=VALUE\fR
+Inject an environment variable into the sandbox.
+.TP
+.B \-\-allow-domain \fIHOST\fR
+Add an outbound domain to the Layer 7 allowlist.
+.TP
+.B \-\-offline
+Force a loopback air gap with no network namespace attachment.
+.TP
+.B \-\-host-net
+Use the host network namespace directly. This weakens Gates 1 and 4.
+.TP
+.B \-\-dry-run
+Compile and print the full launch plan without spawning the workload.
+.SH "MICROVM OPTIONS"
+.TP
+.B \-\-vm-backend \fIBACKEND\fR
+Select
+.BR native-bwrap ,
+.BR qemu-microvm ,
+or
+.BR firecracker .
+.B krun
+is reserved and rejected by the compiler.
+.TP
+.B \-\-vm-vcpus \fIN\fR
+Guest vCPU count from 1 to 32.
+.TP
+.B \-\-vm-memory \fIMIB\fR
+Guest memory from 128 to 65536 MiB.
+.TP
+.B \-\-vm-disk-mode \fIMODE\fR
+Select
+.BR virtio-fs-live ,
+.BR ephemeral-tmpfs ,
+.BR btrfs-cow-overlay ,
+or
+.BR snapshot-restore .
+.TP
+.B \-\-vm-kernel \fIPATH\fR
+Guest kernel image under an allowlisted kernel directory.
+.TP
+.B \-\-vm-rootfs \fIPATH\fR
+Guest root filesystem image under an allowlisted image directory.
+.TP
+.B \-\-vm-snapshot \fINAME\fR
+Restore a named Firecracker snapshot. This implies
+.BR "snapshot-restore" .
+.SH ENVIRONMENT
+.TP
+.B CORDON_STATE_DIR
+Directory for the control plane sandbox store.
+.TP
+.B CORDON_POLICY_FILE
+Runtime Layer 7 policy file for
+.BR "cordon l7-proxy" .
+.TP
+.B CORDON_REQUIRE_APPARMOR
+When set to
+.BR 1 ,
+refuse live launches that cannot attach an enforcing AppArmor profile.
+.TP
+.B CORDON_VM_DNS
+Guest resolver address for MicroVM launches.
+.TP
+.B CORDON_THEME
+Initial theme for the terminal UI.
+.TP
+.B CORDON_HISTFILE
+History file used by the REPL and shell.
+.SH FILES
+.TP
+.I /run/cordon/policy.json
+Default Layer 7 policy file.
+.TP
+.I /var/lib/cordon/kernels
+System kernel image directory for MicroVMs.
+.TP
+.I /var/lib/cordon/images
+System root filesystem image directory for MicroVMs.
+.TP
+.I /var/lib/cordon/snapshots
+Named Firecracker snapshots.
+.TP
+.I /var/lib/cordon/sandboxes.json
+Persisted sandbox definitions used by the control plane when
+.B CORDON_STATE_DIR
+is not set.
+.SH EXAMPLES
+.PP
+Verify host readiness:
+.PP
+.RS 4
+.B cordon doctor
+.RE
+.PP
+Run an untrusted command in the current directory:
+.PP
+.RS 4
+.B cordon run \-\-profile untrusted-code \-\-workspace . \-\- /bin/bash
+.RE
+.PP
+Preview a reproducible configuration:
+.PP
+.RS 4
+.B cordon run \-\-config ./Cordonfile \-\-dry-run
+.RE
+.PP
+Boot a Firecracker guest:
+.PP
+.RS 4
+.B cordon run \-\-vm-backend firecracker \-\-vm-kernel /var/lib/cordon/kernels/vmlinux \-\-vm-rootfs /var/lib/cordon/images/root.ext4 \-\- /bin/echo hello
+.RE
+.PP
+Start the control plane:
+.PP
+.RS 4
+.B cordon serve \-\-host 127.0.0.1 \-\-port 8095
+.RE
+.PP
+Scaffold a template:
+.PP
+.RS 4
+.B cordon config init \-\-template opencode \-\-output ./Cordonfile
+.RE
+.SH "EXIT STATUS"
+.TP
+.B 0
+Success.
+.TP
+.B 1
+General failure or the workload exited non-zero.
+.TP
+.B 2
+Usage or configuration error.
+.TP
+.B 69
+A required runtime capability is unavailable, such as KVM or a VMM helper.
+.SH "SEE ALSO"
+.BR bwrap (1),
+.BR ip (8),
+.BR iptables (8),
+.BR firecracker (1),
+.BR qemu-system-x86_64 (1)
+.PP
+Project documentation:
+.I https://github.com/pycentric/cordon
