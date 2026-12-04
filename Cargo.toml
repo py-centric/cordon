@@ -9,6 +9,8 @@ description = "Cordon: zero-unsafe Rust Linux execution sandbox with a reproduci
 license = "AGPL-3.0-only"
 authors = ["PyCentric <engineering@pycentric.co.za>"]
 publish = false
+# `cargo run` resolves to the operator CLI, not the guest PID 1 helper.
+default-run = "cordon"
 
 [[bin]]
 name = "cordon"
