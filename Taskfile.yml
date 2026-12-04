@@ -316,21 +316,20 @@ tasks:
     cmds:
       - cd gpui_client && cargo run --offline
 
+  gui:lint:
+    desc: 'Format-check and lint the native GPUI workbench'
+    cmds:
+      - bash scripts/check-gpui.sh
+
   gui:test:
     desc: 'Run GPUI client unit tests'
     cmds:
       - cd gpui_client && cargo test --offline
 
   gui:coverage:
-    desc: 'Cover GPUI API/model logic (UI rendering excluded; >= 85% lines, >= 75% regions)'
+    desc: 'Cover GPUI actions, state, API, form, and editor logic (>= 85% lines, >= 75% regions)'
     cmds:
-      - |
-        cd gpui_client
-        export LLVM_COV="${LLVM_COV:-/usr/sbin/llvm-cov}"
-        export LLVM_PROFDATA="${LLVM_PROFDATA:-/usr/sbin/llvm-profdata}"
-        cargo llvm-cov --offline --summary-only \
-          --ignore-filename-regex 'src/(ui/|main\.rs)' \
-          --fail-under-lines 85 --fail-under-regions 75
+      - bash scripts/verify-gpui-coverage.sh
 
   ci:
     desc: 'Full deterministic ADR-L0-DX-07 CI pipeline'
@@ -338,6 +337,9 @@ tasks:
       - task: validate-docs
       - task: lint
       - task: test
+      - task: gui:lint
+      - task: gui:test
+      - task: gui:coverage
       - task: test:coverage
       - bash scripts/check-file-size.sh
       - task: deploy:preflight

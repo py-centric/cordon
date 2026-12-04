@@ -33,6 +33,13 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
+      - id: gpui-workbench
+        name: GPUI workbench formatting, clippy, and tests
+        entry: bash scripts/check-gpui.sh
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+
       - id: check-emdash
         name: Typography invariant (zero em-dashes / en-dashes)
         entry: bash scripts/check-emdash.sh
@@ -88,6 +95,13 @@ repos:
       - id: rust-coverage-gate
         name: Code & region/branch coverage gate (>= 90% lines, >= 88% regions)
         entry: bash scripts/verify-coverage.sh
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
+
+      - id: gpui-coverage-gate
+        name: GPUI workbench coverage gate (>= 85% lines, >= 75% regions)
+        entry: bash scripts/verify-gpui-coverage.sh
         language: system
         pass_filenames: false
         stages: [pre-push]
