@@ -11,6 +11,9 @@ pub use crate::api_types::{
     ImageInfo, Job, JobStatus, Metrics, PolicyDecision, Profile, SnapshotInfo, Template,
 };
 
+/// Largest control-plane response body the workbench will accept.
+const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
 /// Control-plane API client.
 #[derive(Debug, Clone)]
 pub struct ApiClient {
@@ -20,24 +23,36 @@ pub struct ApiClient {
 
 impl ApiClient {
     /// Creates a client for the given base URL and optional bearer token.
+    ///
+    /// The URL must be HTTP or HTTPS without a query or fragment. A bearer token is
+    /// refused over plain HTTP unless the host is loopback, so credentials are never
+    /// sent in clear text to a remote control plane.
     pub fn new(base: impl Into<String>, token: Option<String>) -> Result<Self, String> {
+        let base = normalize_base(&base.into())?;
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         if let Some(token) = token.filter(|token| !token.trim().is_empty()) {
+            let token = token.trim();
+            if !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+                return Err(
+                    "invalid API token: expected printable ASCII without whitespace".to_owned(),
+                );
+            }
+            if !base.starts_with("https://") && !is_loopback(&base) {
+                return Err(format!(
+                    "refusing to send a bearer token over plain HTTP to {base}; use HTTPS or a loopback address"
+                ));
+            }
             let value = HeaderValue::from_str(&format!("Bearer {token}"))
                 .map_err(|e| format!("invalid API token: {e}"))?;
             headers.insert(AUTHORIZATION, value);
         }
-        let base = base.into();
         let client = Client::builder()
             .default_headers(headers)
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .map_err(|e| format!("HTTP client: {e}"))?;
-        Ok(Self {
-            base: base.trim_end_matches('/').to_owned(),
-            client,
-        })
+        Ok(Self { base, client })
     }
 
     /// Returns the configured base URL.
@@ -61,10 +76,13 @@ impl ApiClient {
         body: Option<Value>,
     ) -> Result<String, String> {
         let url = format!("{}{path}", self.base);
-        let request = self.client.request(
+        let mut request = self.client.request(
             reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| format!("method: {e}"))?,
             &url,
         );
+        if method == "POST" {
+            request = request.header("Idempotency-Key", new_idempotency_key());
+        }
         let response = if let Some(body) = body {
             request.json(&body).send()
         } else {
@@ -72,9 +90,17 @@ impl ApiClient {
         }
         .map_err(|e| format!("{method} {path}: {e}"))?;
         let status = response.status();
-        let text = response.text().map_err(|e| format!("read response: {e}"))?;
+        let bytes = response
+            .bytes()
+            .map_err(|e| format!("read response: {e}"))?;
+        if bytes.len() > MAX_RESPONSE_BYTES {
+            return Err(format!(
+                "{method} {path} -> {status}: response exceeds {MAX_RESPONSE_BYTES} bytes"
+            ));
+        }
+        let text = String::from_utf8_lossy(&bytes).into_owned();
         if !status.is_success() {
-            return Err(format!("{method} {path} -> {status}: {text}"));
+            return Err(format_problem(method, path, status.as_u16(), &text));
         }
         Ok(text)
     }
@@ -102,36 +128,60 @@ impl ApiClient {
         if let Some(status) = status {
             payload["status"] = Value::String(status.to_owned());
         }
-        let value = self.request("PUT", &format!("/api/v1/sandboxes/{id}"), Some(payload))?;
+        let value = self.request(
+            "PUT",
+            &format!("/api/v1/sandboxes/{}", encode_segment(id)),
+            Some(payload),
+        )?;
         serde_json::from_value(value).map_err(|e| format!("decode sandbox: {e}"))
     }
 
     /// Deletes a sandbox.
     pub fn delete_sandbox(&self, id: &str) -> Result<(), String> {
-        self.request("DELETE", &format!("/api/v1/sandboxes/{id}"), None)?;
+        self.request(
+            "DELETE",
+            &format!("/api/v1/sandboxes/{}", encode_segment(id)),
+            None,
+        )?;
         Ok(())
     }
 
     /// Compiles a sandbox and returns the plan.
     pub fn compile_sandbox(&self, id: &str) -> Result<Value, String> {
-        self.request("POST", &format!("/api/v1/sandboxes/{id}/compile"), None)
+        self.request(
+            "POST",
+            &format!("/api/v1/sandboxes/{}/compile", encode_segment(id)),
+            None,
+        )
     }
 
     /// Starts a sandbox job.
     pub fn run_sandbox(&self, id: &str) -> Result<Job, String> {
-        let value = self.request("POST", &format!("/api/v1/sandboxes/{id}/run"), None)?;
+        let value = self.request(
+            "POST",
+            &format!("/api/v1/sandboxes/{}/run", encode_segment(id)),
+            None,
+        )?;
         serde_json::from_value(value).map_err(|e| format!("decode job: {e}"))
     }
 
     /// Stops a sandbox job.
     pub fn stop_sandbox(&self, id: &str) -> Result<Job, String> {
-        let value = self.request("POST", &format!("/api/v1/sandboxes/{id}/stop"), None)?;
+        let value = self.request(
+            "POST",
+            &format!("/api/v1/sandboxes/{}/stop", encode_segment(id)),
+            None,
+        )?;
         serde_json::from_value(value).map_err(|e| format!("decode job: {e}"))
     }
 
     /// Returns the latest job status.
     pub fn sandbox_job(&self, id: &str) -> Result<Option<Job>, String> {
-        let value = self.request("GET", &format!("/api/v1/sandboxes/{id}/status"), None)?;
+        let value = self.request(
+            "GET",
+            &format!("/api/v1/sandboxes/{}/status", encode_segment(id)),
+            None,
+        )?;
         serde_json::from_value(value).map_err(|e| format!("decode job: {e}"))
     }
 
@@ -139,7 +189,10 @@ impl ApiClient {
     pub fn sandbox_logs(&self, id: &str, limit: usize) -> Result<Vec<String>, String> {
         let value = self.request(
             "GET",
-            &format!("/api/v1/sandboxes/{id}/logs?limit={limit}"),
+            &format!(
+                "/api/v1/sandboxes/{}/logs?limit={limit}",
+                encode_segment(id)
+            ),
             None,
         )?;
         let lines = value
@@ -153,7 +206,7 @@ impl ApiClient {
     pub fn sandbox_events(&self, id: &str) -> Result<Vec<Value>, String> {
         let value = self.request(
             "GET",
-            &format!("/api/v1/sandboxes/{id}/events?limit=100"),
+            &format!("/api/v1/sandboxes/{}/events?limit=100", encode_segment(id)),
             None,
         )?;
         serde_json::from_value(value).map_err(|e| format!("decode events: {e}"))
@@ -279,7 +332,7 @@ impl ApiClient {
     pub fn create_snapshot(&self, id: &str, name: &str) -> Result<Job, String> {
         let value = self.request(
             "POST",
-            &format!("/api/v1/sandboxes/{id}/snapshots"),
+            &format!("/api/v1/sandboxes/{}/snapshots", encode_segment(id)),
             Some(serde_json::json!({ "name": name })),
         )?;
         serde_json::from_value(value).map_err(|e| format!("decode job: {e}"))
@@ -287,7 +340,11 @@ impl ApiClient {
 
     /// Deletes a named snapshot.
     pub fn delete_snapshot(&self, name: &str) -> Result<(), String> {
-        self.request("DELETE", &format!("/api/v1/snapshots/{name}"), None)?;
+        self.request(
+            "DELETE",
+            &format!("/api/v1/snapshots/{}", encode_segment(name)),
+            None,
+        )?;
         Ok(())
     }
 
@@ -301,6 +358,10 @@ impl ApiClient {
         serde_json::from_value(images).map_err(|e| format!("decode images: {e}"))
     }
 }
+
+pub(crate) use crate::api_support::{
+    encode_segment, format_problem, is_loopback, new_idempotency_key, normalize_base,
+};
 
 #[cfg(test)]
 #[path = "api_tests.rs"]

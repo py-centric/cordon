@@ -12,11 +12,15 @@ Native desktop client for the Cordon control plane, built with `gpui-ce`.
 - Five-gate explainer, L7 policy simulator with presets, and arbitrary Cordonfile launch-plan preview.
 - Light, dark, and high-contrast themes plus `en`, `af`, and `zu` locale switching.
 - Accessibility roles and labels on buttons, tabs, fields, and sandbox rows.
+- One in-flight refresh with bounded exponential backoff; stale responses are discarded.
+- Keyboard navigation across sandbox and simulator fields, `Ctrl+Tab` tab cycling, and `Enter`/`Escape` confirmation handling.
 - 5 second polling for health, readiness, metrics, jobs, events, snapshots, and images.
 - Parsed Doctor checks, audit event rows, job status, log tail, and plan gates.
-- Named Firecracker snapshot creation, restore configuration, and deletion.
+- Named Firecracker snapshot creation that pauses the guest before writing `vm.snap` and `vm.mem`, restore configuration, and deletion.
 - Delete and discard-edit confirmation dialogs, unsaved-change tracking, and selection by sandbox id.
 - Bearer token support through `CORDON_API_TOKEN` or `CORDON_API_TOKEN_FILE`.
+- Refuses to send a bearer token over plain HTTP to a non-loopback host.
+- RFC 7807 problem details with trace IDs, bounded response sizes, path-segment encoding, and `Idempotency-Key` on mutations.
 
 ## Run
 
@@ -35,6 +39,21 @@ bash scripts/package-dist.sh gui
 The client stores nothing locally. Sandbox definitions, jobs, and snapshots live in the control plane. Flutter remains the mobile, tablet, and web companion client; GPUI is the desktop operations console. Live MicroVM launch requires the host KVM, VMM, kernel, rootfs, and snapshot prerequisites described in the main README.
 
 Snapshot creation writes to `/var/lib/cordon/snapshots`, so the control plane must have write access to that directory. A snapshot job boots the guest, pauses Firecracker, and writes `vm.snap` and `vm.mem`.
+
+## Connection and credentials
+
+- `CORDON_API_URL` defaults to `http://127.0.0.1:8095`.
+- `CORDON_API_TOKEN` or `CORDON_API_TOKEN_FILE` supplies a bearer token. An unreadable or empty token file is a startup error; the client never falls back to an unauthenticated connection.
+- Tokens are held in memory for the session. Only non-secret connection and display preferences are persisted by the operator, not by the client.
+- A bearer token is refused over plain HTTP unless the host is loopback. Use HTTPS for remote control planes.
+- API errors are rendered as RFC 7807 problem details with the server trace ID. Tokens are redacted from diagnostics.
+
+## Support
+
+- Linux x86_64 on X11 and Wayland is the qualified desktop target.
+- macOS and Windows are not qualified for this release.
+- Firecracker is the qualified MicroVM backend. QEMU MicroVM remains experimental in this release and is labeled in the form.
+- Flutter remains the mobile, tablet, and web companion; the TUI remains independent.
 
 ## Checks
 

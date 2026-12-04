@@ -97,6 +97,15 @@ const EN: &[(&str, &str)] = &[
     ("status.saved", "saved"),
     ("status.synced", "synced {}s ago"),
     ("status.busy", "syncing..."),
+    ("status.refreshing", "refreshing..."),
+    (
+        "status.refresh_in_progress",
+        "A refresh is already in progress.",
+    ),
+    (
+        "status.operation_in_progress",
+        "An operation is already in progress.",
+    ),
     ("status.ready", "Ready."),
     ("status.evaluated", "L7 flow evaluated."),
     ("status.created", "Created '{}'."),
@@ -138,6 +147,10 @@ const EN: &[(&str, &str)] = &[
     ("form.quotas", "Resource quotas"),
     ("form.cordonfile", "Cordonfile"),
     ("form.microvm", "MicroVM"),
+    (
+        "form.qemu_unqualified",
+        "QEMU MicroVM is experimental in this release; qualify it on your host before relying on it.",
+    ),
     ("form.enable_microvm", "Enable MicroVM"),
     ("form.disable_microvm", "Disable MicroVM"),
     ("form.clear", "Clear"),
@@ -167,7 +180,7 @@ const EN: &[(&str, &str)] = &[
     ("gates.gate1.title", "Gate 1: Network Namespace & iptables"),
     (
         "gates.gate1.body",
-        "Dedicated ip netns + iptables enforcement: agent-net 10.200.1.2/24 with route_localnet=1, TCP 80/443 REDIRECT to :8080, UDP 443 QUIC REJECT, and fail-closed FORWARD DROP.",
+        "Dedicated ip netns + veth enforcement: agent-net 10.200.1.0/24 with route_localnet=0, TCP 80/443 REDIRECT to :8080, DNS redirected to 10.200.1.1:53, UDP 443 QUIC REJECT, and fail-closed FORWARD DROP.",
     ),
     ("gates.gate2.title", "Gate 2: AppArmor 4.0 MAC"),
     (

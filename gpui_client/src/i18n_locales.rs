@@ -32,7 +32,6 @@ pub(super) const AF: &[(&str, &str)] = &[
     ("field.sim_url", "Teiken-URL"),
     ("field.sim_method", "HTTP-metode"),
     ("field.sim_body", "Versoekliggaam"),
-
     (
         "footer.attribution",
         "Ontwikkel deur PyCentric | Cordon Laag 0 Sekuriteitsenjin | Bron: https://github.com/pycentric/cordon",
@@ -135,7 +134,6 @@ pub(super) const ZU: &[(&str, &str)] = &[
     ("field.sim_url", "I-URL yenhloso"),
     ("field.sim_method", "Indlela ye-HTTP"),
     ("field.sim_body", "Umzimba wesicelo"),
-
     (
         "footer.attribution",
         "Yakhiwe yi-PyCentric | Cordon Layer 0 Security Engine | Umthombo: https://github.com/pycentric/cordon",

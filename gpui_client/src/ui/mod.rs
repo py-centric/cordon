@@ -3,9 +3,11 @@
 mod actions;
 mod actions_lifecycle;
 mod actions_ui;
+mod chrome;
 mod components;
 pub mod editor;
 mod form_view;
+mod keyboard;
 mod panels;
 mod panels_assets;
 mod panels_catalog;
@@ -14,10 +16,14 @@ mod render;
 mod state;
 mod types;
 
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
+
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use gpui::{ClipboardItem, Context, FocusHandle, KeyDownEvent, Window};
+use gpui::{Context, FocusHandle, Window};
 use serde_json::Value;
 
 use crate::api::{
@@ -65,6 +71,15 @@ pub struct CordonApp {
     pub(crate) status: String,
     pub(crate) error: Option<String>,
     pub(crate) busy: bool,
+    pub(crate) refreshing: bool,
+    pub(crate) refresh_seq: u64,
+    pub(crate) job_refreshing: bool,
+    pub(crate) pending_actions: u32,
+    pub(crate) form_revision: u64,
+    pub(crate) sim_revision: u64,
+    pub(crate) plan_is_preview: bool,
+    pub(crate) touched_command: bool,
+    pub(crate) poll_failures: u32,
     pub(crate) plan: Option<Value>,
     pub(crate) doctor: Option<Value>,
     pub(crate) events: Vec<Value>,
@@ -88,12 +103,7 @@ pub struct CordonApp {
 
 impl CordonApp {
     /// Creates the application and starts the 5 second polling loop.
-    pub fn new(base: String, token: Option<String>, cx: &mut Context<Self>) -> Self {
-        let api = ApiClient::new(base, token).unwrap_or_else(|e| {
-            eprintln!("cordon-gpui: {e}");
-            ApiClient::new("http://127.0.0.1:8095", None)
-                .unwrap_or_else(|_| panic!("cannot construct fallback API client"))
-        });
+    pub fn new(api: ApiClient, cx: &mut Context<Self>) -> Self {
         let form = SandboxForm::default();
         let mut app = Self {
             api,
@@ -107,7 +117,16 @@ impl CordonApp {
             focus: cx.focus_handle(),
             status: "Connecting to the control plane...".to_owned(),
             error: None,
-            busy: true,
+            busy: false,
+            refreshing: false,
+            refresh_seq: 0,
+            job_refreshing: false,
+            pending_actions: 0,
+            form_revision: 0,
+            sim_revision: 0,
+            plan_is_preview: false,
+            touched_command: false,
+            poll_failures: 0,
             plan: None,
             doctor: None,
             events: Vec::new(),
@@ -173,6 +192,7 @@ impl CordonApp {
 
     /// Copies editor text into the form model.
     pub(crate) fn sync_form(&mut self) {
+        let before = self.form.clone();
         self.form.name = self.text(Field::Name);
         self.form.profile = self.text(Field::Profile);
         self.form.workspace = self.text(Field::Workspace);
@@ -192,12 +212,17 @@ impl CordonApp {
         self.form.microvm.disk_iops = self.text(Field::VmDiskIops);
         self.form.microvm.disk_bandwidth_mib_s = self.text(Field::VmDiskMib);
         self.form.microvm.net_bandwidth_mbit_s = self.text(Field::VmNetMbit);
+        if self.form != before {
+            self.form_revision = self.form_revision.wrapping_add(1);
+        }
     }
 
     /// Replaces all editors from a form.
     pub(crate) fn load_form(&mut self, form: SandboxForm) {
         self.editors = Self::editors_for(&form);
         self.form = form;
+        self.touched_command = false;
+        self.plan_is_preview = false;
     }
 
     /// Returns a field's text.
@@ -231,6 +256,23 @@ impl CordonApp {
                 self.sync_form();
             }
         }
+        self.mark_field_edited(field);
+    }
+
+    /// Invalidates derived results that the edited field made stale.
+    fn mark_field_edited(&mut self, field: Field) {
+        match field {
+            Field::Command => self.touched_command = true,
+            Field::Config | Field::ConfigFormat | Field::Workspace if self.plan_is_preview => {
+                self.plan = None;
+                self.plan_is_preview = false;
+            }
+            Field::SimProfile | Field::SimUrl | Field::SimMethod | Field::SimBody => {
+                self.sim_revision = self.sim_revision.wrapping_add(1);
+                self.decision = None;
+            }
+            _ => {}
+        }
     }
 
     /// True when the form differs from the loaded record.
@@ -247,120 +289,6 @@ impl CordonApp {
     ) {
         self.active_field = field;
         window.focus(&self.focus, cx);
-        cx.notify();
-    }
-
-    fn cycle_field(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let fields = Field::ALL;
-        let index = fields
-            .iter()
-            .position(|field| *field == self.active_field)
-            .unwrap_or(0) as isize;
-        let next = (index + delta).rem_euclid(fields.len() as isize) as usize;
-        self.focus_field(fields[next], window, cx);
-    }
-
-    pub(crate) fn active_editor(&self) -> &TextEditor {
-        match self.active_field {
-            Field::Search => &self.search,
-            Field::SimProfile => &self.simulator.profile,
-            Field::SimUrl => &self.simulator.url,
-            Field::SimMethod => &self.simulator.method,
-            Field::SimBody => &self.simulator.body,
-            _ => self
-                .editors
-                .get(&self.active_field)
-                .unwrap_or_else(|| self.editors.get(&Field::Name).expect("name editor")),
-        }
-    }
-
-    fn active_editor_mut(&mut self) -> &mut TextEditor {
-        match self.active_field {
-            Field::Search => &mut self.search,
-            Field::SimProfile => &mut self.simulator.profile,
-            Field::SimUrl => &mut self.simulator.url,
-            Field::SimMethod => &mut self.simulator.method,
-            Field::SimBody => &mut self.simulator.body,
-            _ => {
-                if self.editors.contains_key(&self.active_field) {
-                    return self
-                        .editors
-                        .get_mut(&self.active_field)
-                        .expect("active editor");
-                }
-                self.editors.get_mut(&Field::Name).expect("name editor")
-            }
-        }
-    }
-
-    fn handle_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm.is_some() {
-            if event.keystroke.key == "escape" {
-                self.confirm = None;
-                cx.notify();
-            }
-            return;
-        }
-        let key = event.keystroke.key.as_str();
-        let modifiers = event.keystroke.modifiers;
-        let command = modifiers.control || modifiers.platform;
-        if command {
-            match key {
-                "a" => self.active_editor_mut().select_all(),
-                "c" => {
-                    if let Some(text) = self.active_editor().selected_text() {
-                        cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
-                    }
-                }
-                "x" => {
-                    if let Some(text) = self.active_editor_mut().cut() {
-                        cx.write_to_clipboard(ClipboardItem::new_string(text));
-                        self.sync_form();
-                    }
-                }
-                "v" => {
-                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                        self.active_editor_mut().insert(&text);
-                        self.sync_form();
-                    }
-                }
-                "z" => {
-                    self.active_editor_mut().undo();
-                    self.sync_form();
-                }
-                "s" => self.save(cx),
-                _ => {}
-            }
-            cx.notify();
-            return;
-        }
-        match key {
-            "backspace" => self.active_editor_mut().backspace(),
-            "delete" => self.active_editor_mut().delete(),
-            "left" => self.active_editor_mut().left(modifiers.shift),
-            "right" => self.active_editor_mut().right(modifiers.shift),
-            "up" => self.active_editor_mut().up(modifiers.shift),
-            "down" => self.active_editor_mut().down(modifiers.shift),
-            "home" => self.active_editor_mut().home(modifiers.shift),
-            "end" => self.active_editor_mut().end(modifiers.shift),
-            "tab" => {
-                self.cycle_field(if modifiers.shift { -1 } else { 1 }, window, cx);
-                return;
-            }
-            "escape" => {
-                self.error = None;
-                self.confirm = None;
-            }
-            "enter" if self.active_editor().multiline() => self.active_editor_mut().insert("\n"),
-            "enter" => {
-                self.save(cx);
-                return;
-            }
-            "space" => self.active_editor_mut().insert(" "),
-            key if key.chars().count() == 1 => self.active_editor_mut().insert(key),
-            _ => {}
-        }
-        self.sync_form();
         cx.notify();
     }
 }

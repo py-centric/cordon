@@ -2,6 +2,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 
 use super::*;
+use crate::api_support::truncate;
 
 fn record_json() -> String {
     serde_json::json!({
@@ -198,6 +199,54 @@ fn client_covers_crud_runtime_monitoring_and_inventory() {
 
 #[test]
 fn client_rejects_invalid_tokens() {
-    assert!(ApiClient::new("http://127.0.0.1:1", Some("bad\n".to_owned())).is_err());
+    assert!(ApiClient::new("http://127.0.0.1:1", Some("bad\ntoken".to_owned())).is_err());
+    assert!(ApiClient::new("http://127.0.0.1:1", Some("bad token".to_owned())).is_err());
+    assert!(ApiClient::new("http://127.0.0.1:1", Some("good-token\n".to_owned())).is_ok());
     assert!(ApiClient::new("http://127.0.0.1:1", None).is_ok());
+}
+
+#[test]
+fn client_validates_urls_and_token_transport() {
+    assert!(ApiClient::new("ftp://127.0.0.1:1", None).is_err());
+    assert!(ApiClient::new("http://127.0.0.1:1/?q=1", None).is_err());
+    assert!(ApiClient::new("http://127.0.0.1:1/#frag", None).is_err());
+    assert!(ApiClient::new("http://example.com", Some("token".to_owned())).is_err());
+    assert!(ApiClient::new("https://example.com", Some("token".to_owned())).is_ok());
+    assert!(ApiClient::new("http://localhost:8095/", Some("token".to_owned())).is_ok());
+    let client =
+        ApiClient::new("http://127.0.0.1:8095/", None).unwrap_or_else(|e| panic!("client: {e}"));
+    assert_eq!(client.base(), "http://127.0.0.1:8095");
+}
+
+#[test]
+fn path_segments_are_percent_encoded() {
+    assert_eq!(encode_segment("warm-01"), "warm-01");
+    assert_eq!(encode_segment("a b/c"), "a%20b%2Fc");
+    assert_eq!(encode_segment("../x"), "..%2Fx");
+}
+
+#[test]
+fn idempotency_keys_are_unique_and_bounded() {
+    let first = new_idempotency_key();
+    let second = new_idempotency_key();
+    assert_ne!(first, second);
+    assert!(first.len() <= 128);
+    assert!(first.starts_with("cordon-gpui-"));
+}
+
+#[test]
+fn problem_details_are_redacted_and_include_trace_ids() {
+    let body = serde_json::json!({
+        "title": "Forbidden",
+        "detail": "Bearer sk-secret-value denied",
+        "trace_id": "trace-1"
+    })
+    .to_string();
+    let message = format_problem("POST", "/api/v1/run", 403, &body);
+    assert!(message.contains("Forbidden"));
+    assert!(message.contains("trace trace-1"));
+    assert!(!message.contains("sk-secret-value"));
+    let plain = format_problem("GET", "/health", 500, &"x".repeat(600));
+    assert!(plain.ends_with("..."));
+    assert_eq!(truncate("short", 10), "short");
 }

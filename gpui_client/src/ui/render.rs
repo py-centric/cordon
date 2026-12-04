@@ -4,6 +4,7 @@ use gpui::{Context, IntoElement, Window, div, prelude::*, px};
 
 use crate::api::JobStatus;
 
+use super::chrome::{confirm_overlay, footer, status_bar};
 use super::components::{button, chip, status_dot};
 use super::{CordonApp, form_view, panels};
 
@@ -79,6 +80,12 @@ fn header(
         .and_then(serde_json::Value::as_str)
         .unwrap_or("unreachable");
     let jobs = app.metrics.map_or(0, |metrics| metrics.jobs_running);
+    let version = app
+        .health
+        .as_ref()
+        .and_then(|value| value.get("version"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("unknown");
     div()
         .flex()
         .justify_between()
@@ -127,9 +134,17 @@ fn header(
                 .child(
                     div()
                         .text_color(colors.disabled)
+                        .child(format!("v{version}")),
+                )
+                .child(
+                    div()
+                        .text_color(colors.disabled)
                         .child(app.api.base().to_owned()),
                 )
                 .when(app.busy, |this| this.child(app.t("status.busy")))
+                .when(app.refreshing, |this| {
+                    this.child(app.t("status.refreshing"))
+                })
                 .child(
                     chip("theme-toggle", app.theme_label(), false, colors).on_click(cx.listener(
                         |app, _, _, cx| {
@@ -156,18 +171,27 @@ fn toolbar(
     running: bool,
     cx: &mut Context<CordonApp>,
 ) -> impl IntoElement {
-    let _ = colors;
+    let clean = selected && !app.dirty() && !app.busy;
+    let snapshot_ready = clean
+        && app.form.microvm_enabled
+        && app.text(super::Field::VmBackend) == "firecracker"
+        && app.text(super::Field::VmDisk) != "snapshot-restore";
     div()
         .flex()
         .flex_wrap()
         .gap_2()
         .child(
-            button("refresh", app.t("toolbar.refresh"), false, true, colors).on_click(cx.listener(
-                |app, _, _, cx| {
-                    app.refresh_async(cx, true);
-                    cx.notify();
-                },
-            )),
+            button(
+                "refresh",
+                app.t("toolbar.refresh"),
+                false,
+                !app.refreshing,
+                colors,
+            )
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.refresh_async(cx, true);
+                cx.notify();
+            })),
         )
         .child(
             button("new", app.t("toolbar.new"), false, true, colors).on_click(cx.listener(
@@ -178,56 +202,66 @@ fn toolbar(
             )),
         )
         .child(
-            button("create", app.t("toolbar.create"), true, true, colors).on_click(cx.listener(
-                |app, _, _, cx| {
+            button("create", app.t("toolbar.create"), true, !app.busy, colors).on_click(
+                cx.listener(|app, _, _, cx| {
                     app.create(cx);
-                    cx.notify();
-                },
-            )),
-        )
-        .child(
-            button("save", app.t("toolbar.save"), false, selected, colors).on_click(cx.listener(
-                |app, _, _, cx| {
-                    app.save(cx);
-                    cx.notify();
-                },
-            )),
-        )
-        .child(
-            button("delete", app.t("toolbar.delete"), false, selected, colors).on_click(
-                cx.listener(|app, _, _, cx| {
-                    app.delete(cx);
-                    cx.notify();
-                }),
-            ),
-        )
-        .child(
-            button("compile", app.t("toolbar.compile"), false, selected, colors).on_click(
-                cx.listener(|app, _, _, cx| {
-                    app.compile(cx);
                     cx.notify();
                 }),
             ),
         )
         .child(
             button(
-                "run",
-                app.t("toolbar.run"),
-                true,
-                selected && !running,
+                "save",
+                app.t("toolbar.save"),
+                false,
+                selected && !app.busy,
                 colors,
             )
             .on_click(cx.listener(|app, _, _, cx| {
-                app.run(cx);
+                app.save(cx);
                 cx.notify();
             })),
+        )
+        .child(
+            button(
+                "delete",
+                app.t("toolbar.delete"),
+                false,
+                selected && !app.busy,
+                colors,
+            )
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.delete(cx);
+                cx.notify();
+            })),
+        )
+        .child(
+            button(
+                "compile",
+                app.t("toolbar.compile"),
+                false,
+                selected && !app.busy,
+                colors,
+            )
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.compile(cx);
+                cx.notify();
+            })),
+        )
+        .child(
+            button("run", app.t("toolbar.run"), true, clean && !running, colors).on_click(
+                cx.listener(|app, _, _, cx| {
+                    app.run(cx);
+                    cx.notify();
+                }),
+            ),
         )
         .child(
             button(
                 "stop",
                 app.t("toolbar.stop"),
                 false,
-                selected && running,
+                selected && running && !app.busy,
                 colors,
             )
             .on_click(cx.listener(|app, _, _, cx| {
@@ -240,7 +274,7 @@ fn toolbar(
                 "snapshot",
                 app.t("toolbar.snapshot"),
                 false,
-                selected,
+                snapshot_ready,
                 colors,
             )
             .on_click(cx.listener(|app, _, _, cx| {
@@ -263,129 +297,5 @@ fn toolbar(
                     cx.notify();
                 },
             )),
-        )
-}
-
-fn status_bar(
-    app: &CordonApp,
-    colors: &crate::theme::Palette,
-    dirty: bool,
-    cx: &mut Context<CordonApp>,
-) -> impl IntoElement {
-    let elapsed = app.last_refresh.elapsed().as_secs();
-    div()
-        .flex()
-        .justify_between()
-        .items_center()
-        .p_2()
-        .rounded_md()
-        .bg(colors.container)
-        .text_sm()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .text_color(if app.error.is_some() {
-                    colors.danger
-                } else {
-                    colors.text
-                })
-                .child(app.error.clone().unwrap_or_else(|| app.status.clone()))
-                .when(app.error.is_some(), |this| {
-                    this.child(
-                        button("retry", app.t("toolbar.retry"), false, true, colors).on_click(
-                            cx.listener(|app, _, _, cx| {
-                                app.refresh_async(cx, true);
-                                cx.notify();
-                            }),
-                        ),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .flex()
-                .gap_3()
-                .text_color(colors.disabled)
-                .child(if dirty {
-                    app.t("status.unsaved")
-                } else {
-                    app.t("status.saved")
-                })
-                .child(app.t("status.synced").replace("{}", &elapsed.to_string())),
-        )
-}
-
-fn footer(app: &CordonApp, colors: &crate::theme::Palette) -> impl IntoElement {
-    div()
-        .flex()
-        .justify_between()
-        .text_xs()
-        .text_color(colors.disabled)
-        .child("AGPL-3.0-only | PyCentric Cordon")
-        .child(app.t("footer.attribution"))
-}
-
-fn confirm_overlay(
-    action: super::ConfirmAction,
-    colors: &crate::theme::Palette,
-    locale: crate::i18n::Locale,
-    cx: &mut Context<CordonApp>,
-) -> impl IntoElement {
-    div()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(colors.overlay)
-        .child(
-            div()
-                .w(px(520.))
-                .p_4()
-                .rounded_lg()
-                .bg(colors.container)
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(
-                    div()
-                        .text_lg()
-                        .child(crate::i18n::tr(locale, "confirm.title")),
-                )
-                .child(div().child(action.prompt(locale)))
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
-                        .child(
-                            button(
-                                "cancel",
-                                crate::i18n::tr(locale, "confirm.cancel"),
-                                false,
-                                true,
-                                colors,
-                            )
-                            .on_click(cx.listener(|app, _, _, cx| {
-                                app.cancel_confirm();
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            button(
-                                "confirm",
-                                crate::i18n::tr(locale, "confirm.confirm"),
-                                true,
-                                true,
-                                colors,
-                            )
-                            .on_click(cx.listener(|app, _, _, cx| {
-                                app.confirm(cx);
-                                cx.notify();
-                            })),
-                        ),
-                ),
         )
 }

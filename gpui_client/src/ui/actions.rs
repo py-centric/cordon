@@ -39,11 +39,14 @@ impl RefreshData {
 }
 
 impl CordonApp {
-    /// Starts the 5 second background refresh loop.
+    /// Starts the background refresh loop with bounded exponential backoff.
     pub(super) fn start_polling(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |weak, cx| {
             loop {
-                cx.background_executor().timer(Duration::from_secs(5)).await;
+                let delay = weak
+                    .update(cx, |app, _| app.poll_delay())
+                    .unwrap_or(Duration::from_secs(5));
+                cx.background_executor().timer(delay).await;
                 let alive = weak
                     .update(cx, |app, cx| app.refresh_async(cx, false))
                     .is_ok();
@@ -56,9 +59,20 @@ impl CordonApp {
     }
 
     /// Refreshes global inventory and monitoring data without blocking the UI.
+    ///
+    /// Only one refresh runs at a time. Responses from a superseded refresh are
+    /// discarded so a slow poll cannot overwrite newer data.
     pub(crate) fn refresh_async(&mut self, cx: &mut Context<Self>, user: bool) {
+        if self.refreshing {
+            if user {
+                self.status = self.t("status.refresh_in_progress").to_owned();
+            }
+            return;
+        }
+        self.refreshing = true;
+        self.refresh_seq = self.refresh_seq.wrapping_add(1);
+        let seq = self.refresh_seq;
         if user {
-            self.busy = true;
             self.error = None;
         }
         let api = self.api.clone();
@@ -68,7 +82,10 @@ impl CordonApp {
                 .spawn(async move { RefreshData::load(&api) })
                 .await;
             let _ = weak.update(cx, |app, cx| {
-                app.busy = false;
+                app.refreshing = false;
+                if app.refresh_seq != seq {
+                    return;
+                }
                 app.apply_refresh(data, user);
                 if let Some(id) = app.selected_id.clone() {
                     app.refresh_job_async(cx, &id);
@@ -119,17 +136,26 @@ impl CordonApp {
         }
         self.last_refresh = Instant::now();
         if errors.is_empty() {
+            self.poll_failures = 0;
             if user {
                 self.status = self.t("status.refreshed").to_owned();
             }
             self.error = None;
         } else {
+            self.poll_failures = self.poll_failures.saturating_add(1);
             self.error = errors.into_iter().next();
         }
     }
 
     /// Refreshes the selected sandbox job and log tail.
+    ///
+    /// At most one job refresh runs at a time, and the result is dropped when the
+    /// selection changed while the request was in flight.
     pub(crate) fn refresh_job_async(&mut self, cx: &mut Context<Self>, id: &str) {
+        if self.job_refreshing {
+            return;
+        }
+        self.job_refreshing = true;
         let api = self.api.clone();
         let id = id.to_owned();
         let task_id = id.clone();
@@ -143,11 +169,14 @@ impl CordonApp {
                 })
                 .await;
             let _ = weak.update(cx, |app, cx| {
+                app.job_refreshing = false;
                 if app.selected_id.as_deref() != Some(id.as_str()) {
                     return;
                 }
-                if let Ok(Some(job)) = job {
-                    app.job = Some(job);
+                match job {
+                    Ok(Some(job)) => app.job = Some(job),
+                    Ok(None) => app.job = None,
+                    Err(_) => {}
                 }
                 if let Ok(logs) = logs {
                     app.logs = logs;
@@ -164,6 +193,11 @@ impl CordonApp {
         F: FnOnce(ApiClient) -> Result<T, String> + Send + 'static,
         G: FnOnce(&mut Self, &mut Context<Self>, T) + 'static,
     {
+        if self.pending_actions > 0 {
+            self.error = Some(self.t("status.operation_in_progress").to_owned());
+            return;
+        }
+        self.pending_actions = self.pending_actions.saturating_add(1);
         self.busy = true;
         self.error = None;
         let api = self.api.clone();
@@ -173,7 +207,8 @@ impl CordonApp {
                 .spawn(async move { action(api) })
                 .await;
             let _ = weak.update(cx, |app, cx| {
-                app.busy = false;
+                app.pending_actions = app.pending_actions.saturating_sub(1);
+                app.busy = app.pending_actions > 0;
                 match result {
                     Ok(value) => on_ok(app, cx, value),
                     Err(err) => app.error = Some(err),
