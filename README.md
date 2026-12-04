@@ -276,7 +276,7 @@ cordon completions bash --output ~/.local/share/bash-completion/completions/cord
 ### 6.2 Configs, Plugins, Packaging, Production Scripts & Multi-Platform Clients
 - [`configs/`](configs): Executable reproducible configs (`Cordonfile.opencode`, `opencode.cordon.toml`, `Cordonfile.antigravity`, `antigravity.cordon.toml`, `Cordonfile.python`, `python-sandbox.cordon.toml`, `package-build.cordon.toml`).
 - [`plugins/`](plugins): Tmux-style Cordon plugin manifests ([`plugins/cordon-fish/plugin.toml`](plugins/cordon-fish/plugin.toml), [`plugins/cordon-hud/plugin.toml`](plugins/cordon-hud/plugin.toml)).
-- [`packaging/`](packaging) & [`scripts/package-dist.sh`](scripts/package-dist.sh): Validated `.deb`, tarball, `systemd`, `completions/` (`cordon.bash`, `_cordon`, `cordon.fish`), and host lifecycle pipeline. RPM, AppImage, and Flatpak definitions remain experimental.
+- [`packaging/`](packaging) & [`scripts/package-dist.sh`](scripts/package-dist.sh): Validated `.deb`, tarball, `systemd`, `completions/` (`cordon.bash`, `_cordon`, `cordon.fish`), man page, tldr pages, and host lifecycle pipeline. RPM, AppImage, and Flatpak definitions remain experimental.
 - [`deploy/`](deploy): Production host deployment scripts (`deploy/bin/agent-sandbox`, `deploy/bin/agent-shell`, `deploy/net/setup-sandbox-net.sh`, `deploy/apparmor/usr.local.bin.agent-shell`, `deploy/tests/verify_sandbox_tv.sh`). The L7 enforcement plane runs `cordon l7-proxy` headless under `systemd` (`cordon-l7.service`) writing `0640` JSONL audit events to `/var/log/cordon/audit.jsonl`.
 - [`gpui_client/`](gpui_client): Native GPUI desktop sandbox workbench with CRUD, quota editing, MicroVM planning, launch-plan inspection, Doctor and audit monitoring.
 - [`flutter_client/`](flutter_client): Multi-platform Flutter companion UI (`Mobile < 600px`, `Tablet 600-840px`, `Desktop > 840px`) with Material 3 Tri-Theme and ARB localization.
@@ -284,6 +284,7 @@ cordon completions bash --output ~/.local/share/bash-completion/completions/cord
 
 ### 6.3 Governance & Architecture Documentation
 - [Operations, Workload Execution & Packaging Guide (`docs/OPERATIONS_AND_WORKLOAD_GUIDE.md`)](docs/OPERATIONS_AND_WORKLOAD_GUIDE.md)
+- [CLI man page (`docs/man/cordon.1`)](docs/man/cordon.1) and [tldr pages (`docs/tldr/`)](docs/tldr): command reference, examples, exit status, environment, and common workflows.
 - [Security Threat Model & Disclosure Policy (`SECURITY.md`)](SECURITY.md)
 - [GNU AGPL v3 only (`LICENSE`)](LICENSE): the Cordon open core is free and open source software under `AGPL-3.0-only`.
 - [`NOTICE.md`](NOTICE.md): licensing scope map (open core vs excluded works) and trade mark notice.

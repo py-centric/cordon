@@ -46,6 +46,8 @@ build_tarball() {
     mkdir -p "${STAGE_DIR}/deploy/tests"
     mkdir -p "${STAGE_DIR}/systemd"
     mkdir -p "${STAGE_DIR}/docs"
+    mkdir -p "${STAGE_DIR}/man/man1"
+    mkdir -p "${STAGE_DIR}/tldr"
 
     install -m 0755 "${ROOT_DIR}/target/release/cordon" "${STAGE_DIR}/bin/cordon"
     install -m 0755 "${ROOT_DIR}/target/release/cordon-guest-init" "${STAGE_DIR}/bin/cordon-guest-init"
@@ -60,6 +62,8 @@ build_tarball() {
     install -m 0644 "${ROOT_DIR}/deploy/bin/cordon.sudoers" "${STAGE_DIR}/deploy/cordon.sudoers"
     install -m 0755 "${ROOT_DIR}/deploy/tests/verify_sandbox_tv.sh" "${STAGE_DIR}/deploy/tests/"
     install -m 0644 "${ROOT_DIR}/packaging/systemd/"*.service "${STAGE_DIR}/systemd/"
+    install -m 0644 "${ROOT_DIR}/docs/man/cordon.1" "${STAGE_DIR}/man/man1/cordon.1"
+    install -m 0644 "${ROOT_DIR}/docs/tldr/"*.md "${STAGE_DIR}/tldr/"
     install -m 0644 "${ROOT_DIR}/README.md" "${STAGE_DIR}/README.md"
     # Branded distribution package: ships the AGPL-3.0-only core licence (LICENSE),
     # the licensing scope map (NOTICE.md), and the proprietary terms that apply to
@@ -113,6 +117,12 @@ install -m 0644 "${HERE}/completions/cordon.bash" "${DATADIR}/bash-completion/co
 install -m 0644 "${HERE}/completions/_cordon" "${DATADIR}/zsh/site-functions/_cordon"
 install -m 0644 "${HERE}/completions/cordon.fish" "${DATADIR}/fish/vendor_completions.d/cordon.fish"
 
+echo "[cordon-install] Installing man page and tldr pages to ${DATADIR}..."
+install -d "${DATADIR}/man/man1" "${DATADIR}/tldr/pages/common" "${DATADIR}/tealdeer/pages"
+install -m 0644 "${HERE}/man/man1/cordon.1" "${DATADIR}/man/man1/cordon.1"
+install -m 0644 "${HERE}/tldr/"*.md "${DATADIR}/tldr/pages/common/"
+install -m 0644 "${HERE}/tldr/"*.md "${DATADIR}/tealdeer/pages/"
+
 echo "[cordon-install] Installing sudoers policy (visudo-validated) to ${SYSCONFDIR}/sudoers.d/cordon..."
 if command -v visudo >/dev/null 2>&1 && visudo -cf "${HERE}/deploy/cordon.sudoers" >/dev/null 2>&1; then
     install -d "${SYSCONFDIR}/sudoers.d"
@@ -142,6 +152,9 @@ build_deb() {
     mkdir -p "${deb_root}/usr/share/bash-completion/completions"
     mkdir -p "${deb_root}/usr/share/zsh/site-functions"
     mkdir -p "${deb_root}/usr/share/fish/vendor_completions.d"
+    mkdir -p "${deb_root}/usr/share/man/man1"
+    mkdir -p "${deb_root}/usr/share/tldr/pages/common"
+    mkdir -p "${deb_root}/usr/share/tealdeer/pages"
     mkdir -p "${deb_root}/etc/cordon/configs"
     mkdir -p "${deb_root}/etc/apparmor.d"
     mkdir -p "${deb_root}/lib/systemd/system"
@@ -159,6 +172,9 @@ build_deb() {
     install -m 0644 "${ROOT_DIR}/packaging/completions/cordon.bash" "${deb_root}/usr/share/bash-completion/completions/cordon"
     install -m 0644 "${ROOT_DIR}/packaging/completions/_cordon" "${deb_root}/usr/share/zsh/site-functions/_cordon"
     install -m 0644 "${ROOT_DIR}/packaging/completions/cordon.fish" "${deb_root}/usr/share/fish/vendor_completions.d/cordon.fish"
+    install -m 0644 "${ROOT_DIR}/docs/man/cordon.1" "${deb_root}/usr/share/man/man1/cordon.1"
+    install -m 0644 "${ROOT_DIR}/docs/tldr/"*.md "${deb_root}/usr/share/tldr/pages/common/"
+    install -m 0644 "${ROOT_DIR}/docs/tldr/"*.md "${deb_root}/usr/share/tealdeer/pages/"
     install -m 0755 "${ROOT_DIR}/deploy/net/setup-sandbox-net.sh" "${deb_root}/usr/lib/cordon/setup-sandbox-net.sh"
     install -m 0644 "${ROOT_DIR}/deploy/bin/cordon.sudoers" "${deb_root}/usr/lib/cordon/cordon.sudoers"
     install -m 0644 "${ROOT_DIR}/configs/"* "${deb_root}/etc/cordon/configs/"
@@ -215,7 +231,9 @@ install_user() {
     local zsh_comp="${dest_home}/.local/share/zsh/site-functions"
     local zsh_zfunc="${dest_home}/.zfunc"
     local fish_comp="${dest_home}/.config/fish/completions"
-    mkdir -p "${user_bin}" "${user_cfg}" "${bash_comp}" "${zsh_comp}" "${zsh_zfunc}" "${fish_comp}"
+    local man_dir="${dest_home}/.local/share/man/man1"
+    local tldr_dir="${dest_home}/.local/share/tealdeer/pages"
+    mkdir -p "${user_bin}" "${user_cfg}" "${bash_comp}" "${zsh_comp}" "${zsh_zfunc}" "${fish_comp}" "${man_dir}" "${tldr_dir}"
     if [[ -x "${user_bin}/cordon" ]]; then
         install -m 0755 "${user_bin}/cordon" "${user_bin}/cordon.previous"
     fi
@@ -225,7 +243,9 @@ install_user() {
     install -m 0644 "${ROOT_DIR}/packaging/completions/_cordon" "${zsh_comp}/_cordon"
     install -m 0644 "${ROOT_DIR}/packaging/completions/_cordon" "${zsh_zfunc}/_cordon"
     install -m 0644 "${ROOT_DIR}/packaging/completions/cordon.fish" "${fish_comp}/cordon.fish"
-    echo "[cordon-install] Installed ${user_bin}/cordon, starter configs in ${user_cfg}, and Bash/Zsh/Fish completions."
+    install -m 0644 "${ROOT_DIR}/docs/man/cordon.1" "${man_dir}/cordon.1"
+    install -m 0644 "${ROOT_DIR}/docs/tldr/"*.md "${tldr_dir}/"
+    echo "[cordon-install] Installed ${user_bin}/cordon, starter configs in ${user_cfg}, completions, the man page, and tldr pages."
 }
 
 MODE="${1:-all}"

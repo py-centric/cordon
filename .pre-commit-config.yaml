@@ -40,6 +40,13 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
+      - id: man-tldr
+        name: Man and tldr page validation
+        entry: bash scripts/check-man-tldr.sh
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+
       - id: bundle-lint
         name: Governance & bundle lint
         entry: bash scripts/bundle-lint.sh

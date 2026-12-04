@@ -357,6 +357,23 @@ cordon completions bash --output ~/.local/share/bash-completion/completions/cord
 eval "$(cordon completions bash)"
 ```
 
+### 7.4 Man Page and tldr Pages
+
+The complete command reference ships as `docs/man/cordon.1`. Packages install it as `man cordon` under `/usr/share/man/man1/cordon.1`. User-local installs place it under `~/.local/share/man/man1/cordon.1`.
+
+Short task-oriented examples ship in `docs/tldr/` for `cordon`, `cordon run`, `cordon shell`, `cordon serve`, `cordon config`, `cordon doctor`, and `cordon tui`. Packages install them under `/usr/share/tldr/pages/common` and `/usr/share/tealdeer/pages`; user-local installs place them under `~/.local/share/tealdeer/pages`.
+
+```bash
+# Render the man page
+MANPAGER=cat man --warnings -l docs/man/cordon.1
+
+# Render a tldr page
+tldr --render docs/tldr/cordon-run.md
+
+# Validate the shipped documentation
+bash scripts/check-man-tldr.sh
+```
+
 ---
 
 ## 8. Quick Command Execution, Network Namespace Auto-Fallback & Interactive REPL (`cordon repl`)

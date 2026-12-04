@@ -163,6 +163,7 @@ tasks:
     desc: 'Validate Markdown and Rust sources for zero unicode em-dashes (constitutional typography rule)'
     cmds:
       - bash scripts/check-emdash.sh
+      - bash scripts/check-man-tldr.sh
 
   verify-deploy:
     desc: 'Syntax-check all Bash deployment, packaging, and completion scripts'

@@ -60,3 +60,19 @@ sudo systemctl enable --now cordon-netns.service
 sudo systemctl enable --now cordon-l7.service
 sudo systemctl enable --now cordon-control-plane.service
 ```
+
+## Man and tldr Pages
+
+The CLI documentation ships in two formats:
+
+- `docs/man/cordon.1`: the complete `man cordon` page.
+- `docs/tldr/*.md`: tldr pages for `cordon`, `cordon run`, `cordon shell`, `cordon serve`, `cordon config`, `cordon doctor`, and `cordon tui`.
+
+Packages install the man page under `/usr/share/man/man1/cordon.1`. Tarball and Debian payloads also install the tldr pages under `/usr/share/tldr/pages/common` and `/usr/share/tealdeer/pages`. The `install-user` mode installs the man page under `~/.local/share/man/man1` and the tldr pages under `~/.local/share/tealdeer/pages`.
+
+Render and validate locally:
+
+```bash
+MANPAGER=cat man --warnings -l docs/man/cordon.1
+tldr --render docs/tldr/cordon.md
+```
