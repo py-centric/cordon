@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::domain::{FirecrackerApiCall, IsolationBackend, MicroVmExecutionPlan};
+use crate::domain::{FirecrackerApiCall, IsolationBackend, MicroVmExecutionPlan, SnapshotName};
 use crate::error::CordonError;
 
 use super::super::{FC_API_SOCKET, VIRTIOFSD_SOCKET, VM_RUNTIME_DIR};
@@ -64,6 +64,22 @@ fn resolve_vmm_binary(name: &str) -> String {
     } else {
         name.to_owned()
     }
+}
+
+/// Pauses the running Firecracker guest and writes a full named snapshot.
+pub fn create_snapshot(name: &str) -> Result<(), CordonError> {
+    let snapshot = SnapshotName::new(name)?;
+    let directory = snapshot.directory();
+    std::fs::create_dir_all(&directory)?;
+    firecracker_put(&FirecrackerApiCall {
+        method: "PUT".to_owned(),
+        path: "/snapshot/create".to_owned(),
+        body: serde_json::json!({
+            "snapshot_type": "Full",
+            "snapshot_path": format!("{directory}/vm.snap"),
+            "mem_file_path": format!("{directory}/vm.mem"),
+        }),
+    })
 }
 
 fn firecracker_put(call: &FirecrackerApiCall) -> Result<(), CordonError> {

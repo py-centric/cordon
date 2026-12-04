@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 
 use crate::config::list_config_templates;
@@ -111,8 +111,14 @@ async fn handle_metrics(State(state): State<CordonControlPlane>) -> impl IntoRes
          cordon_audit_events_buffered {}\n\
          # HELP cordon_audit_events_blocked_total Buffered blocked security events\n\
          # TYPE cordon_audit_events_blocked_total gauge\n\
-         cordon_audit_events_blocked_total {}\n",
-        h.profiles_count, h.buffered_events, blocked_count
+         cordon_audit_events_blocked_total {}\n\
+         # HELP cordon_jobs_running Active sandbox jobs\n\
+         # TYPE cordon_jobs_running gauge\n\
+         cordon_jobs_running {}\n",
+        h.profiles_count,
+        h.buffered_events,
+        blocked_count,
+        state.running_jobs()
     );
     (
         [(
@@ -278,6 +284,36 @@ pub fn build_router_with_options(
             "/api/v1/sandboxes/{id}/events",
             get(super::sandbox_handlers::events),
         )
+        .route(
+            "/api/v1/sandboxes/{id}/run",
+            post(super::runtime_handlers::run),
+        )
+        .route(
+            "/api/v1/sandboxes/{id}/stop",
+            post(super::runtime_handlers::stop),
+        )
+        .route(
+            "/api/v1/sandboxes/{id}/status",
+            get(super::runtime_handlers::status),
+        )
+        .route(
+            "/api/v1/sandboxes/{id}/logs",
+            get(super::runtime_handlers::logs),
+        )
+        .route(
+            "/api/v1/sandboxes/{id}/snapshots",
+            post(super::runtime_handlers::create_snapshot),
+        )
+        .route(
+            "/api/v1/snapshots",
+            get(super::runtime_handlers::list_snapshots),
+        )
+        .route(
+            "/api/v1/snapshots/{name}",
+            delete(super::runtime_handlers::delete_snapshot),
+        )
+        .route("/api/v1/jobs", get(super::runtime_handlers::jobs))
+        .route("/api/v1/images", get(super::runtime_handlers::images))
         .route("/api/v1/compile", post(handle_compile))
         .route("/api/v1/compile-config", post(handle_compile_config))
         .route(

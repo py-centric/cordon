@@ -2,9 +2,124 @@
 
 use reqwest::blocking::Client;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::model::{SandboxForm, SandboxRecord};
+use crate::form::SandboxForm;
+use crate::model::SandboxRecord;
+
+/// Sandbox job lifecycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobStatus {
+    /// Job is running.
+    Running,
+    /// Job exited successfully.
+    Exited,
+    /// Job failed.
+    Failed,
+    /// Job was stopped.
+    Stopped,
+}
+
+impl JobStatus {
+    /// Stable label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Exited => "exited",
+            Self::Failed => "failed",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+
+/// Sandbox job view.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Job {
+    /// Job id.
+    pub job_id: String,
+    /// Sandbox id.
+    pub sandbox_id: String,
+    /// Status.
+    pub status: JobStatus,
+    /// PID.
+    pub pid: Option<u32>,
+    /// Exit code.
+    pub exit_code: Option<i32>,
+    /// Started timestamp.
+    pub started_at: String,
+    /// Ended timestamp.
+    pub ended_at: Option<String>,
+    /// Command line.
+    #[serde(default)]
+    pub command: Vec<String>,
+}
+
+/// Named snapshot.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SnapshotInfo {
+    /// Snapshot name.
+    pub name: String,
+    /// Directory.
+    pub directory: String,
+    /// vm.snap size.
+    pub vm_state_bytes: u64,
+    /// vm.mem size.
+    pub memory_bytes: u64,
+    /// Modified timestamp.
+    pub modified_at: Option<String>,
+}
+
+/// Kernel or rootfs image.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImageInfo {
+    /// `kernel` or `rootfs`.
+    pub kind: String,
+    /// Path.
+    pub path: String,
+    /// File name.
+    pub name: String,
+    /// Size.
+    pub size_bytes: u64,
+}
+
+/// Workload profile summary.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Profile {
+    /// Profile slug.
+    pub name: String,
+    /// Description.
+    #[serde(default)]
+    pub description: String,
+}
+
+/// Reproducible template summary.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Template {
+    /// Template slug.
+    pub slug: String,
+    /// Base profile.
+    pub base_profile: String,
+    /// Summary.
+    pub summary: String,
+    /// Recommended filename.
+    pub default_filename: String,
+}
+
+/// Parsed control-plane metrics.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Metrics {
+    /// Registered profiles.
+    pub profiles_total: u64,
+    /// Buffered audit events.
+    pub audit_events_buffered: u64,
+    /// Blocked audit events.
+    pub audit_events_blocked: u64,
+    /// Active jobs.
+    pub jobs_running: u64,
+}
 
 /// Control-plane API client.
 #[derive(Debug, Clone)]
@@ -42,6 +157,14 @@ impl ApiClient {
     }
 
     fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+        let text = self.request_text(method, path, body)?;
+        if text.trim().is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_str(&text).map_err(|e| format!("parse response: {e}"))
+    }
+
+    fn request_text(&self, method: &str, path: &str, body: Option<Value>) -> Result<String, String> {
         let url = format!("{}{path}", self.base);
         let request = self.client.request(
             reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| format!("method: {e}"))?,
@@ -58,10 +181,7 @@ impl ApiClient {
         if !status.is_success() {
             return Err(format!("{method} {path} -> {status}: {text}"));
         }
-        if text.trim().is_empty() {
-            return Ok(Value::Null);
-        }
-        serde_json::from_str(&text).map_err(|e| format!("parse response: {e}"))
+        Ok(text)
     }
 
     /// Lists sandboxes.
@@ -72,7 +192,7 @@ impl ApiClient {
 
     /// Creates a sandbox.
     pub fn create_sandbox(&self, form: &SandboxForm) -> Result<SandboxRecord, String> {
-        let value = self.request("POST", "/api/v1/sandboxes", Some(form.payload()?))?;
+        let value = self.request("POST", "/api/v1/sandboxes", Some(form.create_payload()?))?;
         serde_json::from_value(value).map_err(|e| format!("decode sandbox: {e}"))
     }
 
@@ -83,7 +203,7 @@ impl ApiClient {
         form: &SandboxForm,
         status: Option<&str>,
     ) -> Result<SandboxRecord, String> {
-        let mut payload = form.payload()?;
+        let mut payload = form.update_payload()?;
         if let Some(status) = status {
             payload["status"] = Value::String(status.to_owned());
         }
@@ -102,6 +222,35 @@ impl ApiClient {
         self.request("POST", &format!("/api/v1/sandboxes/{id}/compile"), None)
     }
 
+    /// Starts a sandbox job.
+    pub fn run_sandbox(&self, id: &str) -> Result<Job, String> {
+        let value = self.request("POST", &format!("/api/v1/sandboxes/{id}/run"), None)?;
+        serde_json::from_value(value).map_err(|e| format!("decode job: {e}"))
+    }
+
+    /// Stops a sandbox job.
+    pub fn stop_sandbox(&self, id: &str) -> Result<Job, String> {
+        let value = self.request("POST", &format!("/api/v1/sandboxes/{id}/stop"), None)?;
+        serde_json::from_value(value).map_err(|e| format!("decode job: {e}"))
+    }
+
+    /// Returns the latest job status.
+    pub fn sandbox_job(&self, id: &str) -> Result<Option<Job>, String> {
+        let value = self.request("GET", &format!("/api/v1/sandboxes/{id}/status"), None)?;
+        serde_json::from_value(value).map_err(|e| format!("decode job: {e}"))
+    }
+
+    /// Returns the latest job log lines.
+    pub fn sandbox_logs(&self, id: &str, limit: usize) -> Result<Vec<String>, String> {
+        let value = self.request(
+            "GET",
+            &format!("/api/v1/sandboxes/{id}/logs?limit={limit}"),
+            None,
+        )?;
+        let lines = value.get("lines").cloned().unwrap_or(Value::Array(Vec::new()));
+        serde_json::from_value(lines).map_err(|e| format!("decode logs: {e}"))
+    }
+
     /// Returns sandbox-scoped audit events.
     pub fn sandbox_events(&self, id: &str) -> Result<Vec<Value>, String> {
         let value = self.request(
@@ -117,6 +266,11 @@ impl ApiClient {
         self.request("GET", "/health", None)
     }
 
+    /// Returns readiness.
+    pub fn readiness(&self) -> Result<Value, String> {
+        self.request("GET", "/health/readiness", None)
+    }
+
     /// Returns the host doctor report.
     pub fn doctor(&self) -> Result<Value, String> {
         self.request("GET", "/api/v1/doctor", None)
@@ -125,130 +279,77 @@ impl ApiClient {
     /// Returns recent audit events.
     pub fn events(&self) -> Result<Vec<Value>, String> {
         let value = self.request("GET", "/api/v1/events?limit=100", None)?;
-        let events = value
-            .get("events")
-            .cloned()
-            .unwrap_or(Value::Array(Vec::new()));
+        let events = value.get("events").cloned().unwrap_or(Value::Array(Vec::new()));
         serde_json::from_value(events).map_err(|e| format!("decode events: {e}"))
+    }
+
+    /// Returns profiles.
+    pub fn profiles(&self) -> Result<Vec<Profile>, String> {
+        let value = self.request("GET", "/api/v1/profiles", None)?;
+        let profiles = value.get("profiles").cloned().unwrap_or(Value::Array(Vec::new()));
+        serde_json::from_value(profiles).map_err(|e| format!("decode profiles: {e}"))
+    }
+
+    /// Returns templates.
+    pub fn templates(&self) -> Result<Vec<Template>, String> {
+        let value = self.request("GET", "/api/v1/templates", None)?;
+        let templates = value.get("templates").cloned().unwrap_or(Value::Array(Vec::new()));
+        serde_json::from_value(templates).map_err(|e| format!("decode templates: {e}"))
+    }
+
+    /// Returns parsed metrics.
+    pub fn metrics(&self) -> Result<Metrics, String> {
+        let text = self.request_text("GET", "/metrics", None)?;
+        let mut metrics = Metrics::default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once(' ') else {
+                continue;
+            };
+            let Ok(value) = value.trim().parse::<u64>() else {
+                continue;
+            };
+            match key {
+                "cordon_profiles_total" => metrics.profiles_total = value,
+                "cordon_audit_events_buffered" => metrics.audit_events_buffered = value,
+                "cordon_audit_events_blocked_total" => metrics.audit_events_blocked = value,
+                "cordon_jobs_running" => metrics.jobs_running = value,
+                _ => {}
+            }
+        }
+        Ok(metrics)
+    }
+
+    /// Lists snapshots.
+    pub fn snapshots(&self) -> Result<Vec<SnapshotInfo>, String> {
+        let value = self.request("GET", "/api/v1/snapshots", None)?;
+        let snapshots = value.get("snapshots").cloned().unwrap_or(Value::Array(Vec::new()));
+        serde_json::from_value(snapshots).map_err(|e| format!("decode snapshots: {e}"))
+    }
+
+    /// Creates a named snapshot.
+    pub fn create_snapshot(&self, id: &str, name: &str) -> Result<Job, String> {
+        let value = self.request(
+            "POST",
+            &format!("/api/v1/sandboxes/{id}/snapshots"),
+            Some(serde_json::json!({ "name": name })),
+        )?;
+        serde_json::from_value(value).map_err(|e| format!("decode job: {e}"))
+    }
+
+    /// Deletes a named snapshot.
+    pub fn delete_snapshot(&self, name: &str) -> Result<(), String> {
+        self.request("DELETE", &format!("/api/v1/snapshots/{name}"), None)?;
+        Ok(())
+    }
+
+    /// Lists kernel and rootfs images.
+    pub fn images(&self) -> Result<Vec<ImageInfo>, String> {
+        let value = self.request("GET", "/api/v1/images", None)?;
+        let images = value.get("images").cloned().unwrap_or(Value::Array(Vec::new()));
+        serde_json::from_value(images).map_err(|e| format!("decode images: {e}"))
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-
-    use super::*;
-
-    fn record_json() -> String {
-        serde_json::json!({
-            "id": "id-1",
-            "name": "demo",
-            "profile": "ai-agent",
-            "workspace": ".",
-            "command": ["true"],
-            "memory_limit_mb": 512,
-            "cpu_quota_percent": 100,
-            "pids_max": 64,
-            "status": "configured",
-            "created_at": "now",
-            "updated_at": "now"
-        })
-        .to_string()
-    }
-
-    fn spawn_mock() -> (String, std::thread::JoinHandle<()>) {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap_or_else(|e| panic!("bind: {e}"));
-        let addr = listener
-            .local_addr()
-            .unwrap_or_else(|e| panic!("addr: {e}"));
-        let handle = std::thread::spawn(move || {
-            for _ in 0..12 {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    break;
-                };
-                let mut raw = Vec::new();
-                let mut buf = [0_u8; 1024];
-                loop {
-                    let Ok(n) = stream.read(&mut buf) else { break };
-                    if n == 0 {
-                        break;
-                    }
-                    raw.extend_from_slice(&buf[..n]);
-                    if raw.windows(4).any(|w| w == b"\r\n\r\n") {
-                        break;
-                    }
-                }
-                let text = String::from_utf8_lossy(&raw);
-                let first = text.lines().next().unwrap_or_default();
-                let path = first.split_whitespace().nth(1).unwrap_or("/");
-                let body = if path == "/api/v1/sandboxes" && first.starts_with("GET") {
-                    format!("[{}]", record_json())
-                } else if path.contains("/events") && first.starts_with("GET") {
-                    if path.starts_with("/api/v1/events") {
-                        "{\"events\":[]}".to_owned()
-                    } else {
-                        "[]".to_owned()
-                    }
-                } else if path.contains("/compile") {
-                    "{\"profile_name\":\"ai-agent\"}".to_owned()
-                } else if path == "/health" {
-                    "{\"status\":\"ok\"}".to_owned()
-                } else if path == "/api/v1/doctor" {
-                    "{\"healthy\":true}".to_owned()
-                } else if first.starts_with("DELETE") {
-                    "{}".to_owned()
-                } else {
-                    record_json()
-                };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = stream.write_all(response.as_bytes());
-            }
-        });
-        (format!("http://{addr}"), handle)
-    }
-
-    #[test]
-    fn client_covers_sandbox_crud_monitoring_and_compile() {
-        let (base, handle) = spawn_mock();
-        let client = ApiClient::new(base.clone(), Some("token".to_owned()))
-            .unwrap_or_else(|e| panic!("client: {e}"));
-        let records = client
-            .list_sandboxes()
-            .unwrap_or_else(|e| panic!("list: {e}"));
-        assert_eq!(records.len(), 1);
-        let form = crate::model::SandboxForm::from_record(&records[0]);
-        assert_eq!(
-            client
-                .create_sandbox(&form)
-                .unwrap_or_else(|e| panic!("create: {e}"))
-                .name,
-            "demo"
-        );
-        assert_eq!(
-            client
-                .update_sandbox("id-1", &form, Some("running"))
-                .unwrap_or_else(|e| panic!("update: {e}"))
-                .name,
-            "demo"
-        );
-        assert!(client.delete_sandbox("id-1").is_ok());
-        assert!(client.compile_sandbox("id-1").is_ok());
-        assert!(client.sandbox_events("id-1").is_ok());
-        assert!(client.events().is_ok());
-        assert!(client.health().is_ok());
-        assert!(client.doctor().is_ok());
-        assert_eq!(client.base(), base.trim_end_matches('/'));
-        drop(handle);
-    }
-
-    #[test]
-    fn client_rejects_invalid_tokens() {
-        assert!(ApiClient::new("http://127.0.0.1:1", Some("bad\n".to_owned())).is_err());
-        assert!(ApiClient::new("http://127.0.0.1:1", None).is_ok());
-    }
-}
+#[path = "api_tests.rs"]
+mod tests;

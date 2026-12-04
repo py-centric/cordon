@@ -225,7 +225,6 @@ impl CordonEnvironmentConfig {
         }
         Ok(())
     }
-
     fn apply_toml_scalar(
         cfg: &mut Self,
         section: &str,
@@ -318,6 +317,9 @@ impl CordonEnvironmentConfig {
             self.enable_build_scratch,
             false,
         );
+        write_opt(&mut out, "memory_limit_mb", self.memory_limit_mb, false);
+        write_opt(&mut out, "cpu_quota_percent", self.cpu_quota_percent, false);
+        write_opt(&mut out, "pids_max", self.pids_max, false);
         if !self.command_groups.is_empty()
             || !self.allowed_binaries.is_empty()
             || !self.directory_groups.is_empty()
@@ -335,14 +337,12 @@ impl CordonEnvironmentConfig {
             write_toml_string_array(&mut out, "mask_binaries", &self.mask_binaries, true);
             write_toml_string_array(&mut out, "masked_dirs", &self.masked_dirs, true);
         }
-
         if !self.allowed_domains.is_empty() || !self.post_allowed_hosts.is_empty() {
             let _ = writeln!(out, "\n[network]");
             write_toml_string_array(&mut out, "allowed_domains", &self.allowed_domains, false);
             let hosts = &self.post_allowed_hosts;
             write_toml_string_array(&mut out, "post_allowed_hosts", hosts, false);
         }
-
         if !self.env.is_empty() {
             let _ = writeln!(out, "\n[env]");
             for (k, v) in &self.env {

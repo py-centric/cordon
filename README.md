@@ -326,7 +326,7 @@ CORDON_API_URL=http://127.0.0.1:8095 task gui:run
 task gui:coverage
 ```
 
-The workbench is a separate crate (`gpui_client/`) so the headless engine and TUI remain independent. It stores nothing locally; all CRUD state lives in the control plane's `sandboxes.json` (`$CORDON_STATE_DIR`, `$XDG_DATA_HOME/cordon`, or `~/.local/share/cordon`). MicroVM definitions can be created, configured and compiled; live launch requires the host KVM, VMM and image prerequisites described in section 4.5.
+The workbench is a separate crate (`gpui_client/`) so the headless engine and TUI remain independent. It stores nothing locally; all CRUD state lives in the control plane's `sandboxes.json` (`$CORDON_STATE_DIR`, `$XDG_DATA_HOME/cordon`, or `~/.local/share/cordon`). It can create, configure, compile, run, stop, and inspect sandboxes and MicroVM definitions, including kernel/rootfs images, snapshots, and rate limits. Live launch requires the host KVM, VMM and image prerequisites described in section 4.5; snapshot creation additionally requires write access to `/var/lib/cordon/snapshots`.
 
 ## 8. HTTP Control Plane API (`axum` on `:8095`)
 
@@ -347,6 +347,15 @@ The workbench is a separate crate (`gpui_client/`) so the headless engine and TU
 | `GET`/`PUT`/`DELETE` | `/api/v1/sandboxes/{id}` | Read, update, or delete a sandbox definition |
 | `POST` | `/api/v1/sandboxes/{id}/compile` | Compile the stored definition into a 5-gate launch plan |
 | `GET` | `/api/v1/sandboxes/{id}/events` | Retrieve sandbox-scoped audit events |
+| `POST` | `/api/v1/sandboxes/{id}/run` | Start the stored definition as a managed job |
+| `POST` | `/api/v1/sandboxes/{id}/stop` | Stop the active job |
+| `GET` | `/api/v1/sandboxes/{id}/status` | Latest job status |
+| `GET` | `/api/v1/sandboxes/{id}/logs` | Latest job log tail |
+| `POST` | `/api/v1/sandboxes/{id}/snapshots` | Create a named Firecracker snapshot |
+| `GET` | `/api/v1/snapshots` | List named snapshots |
+| `DELETE` | `/api/v1/snapshots/{name}` | Delete a named snapshot |
+| `GET` | `/api/v1/images` | List allowlisted kernel and rootfs images |
+| `GET` | `/api/v1/jobs` | List sandbox jobs |
 | `POST` | `/api/v1/compile` | Compile deterministic 5-gate `SandboxLaunchPlan` (`Trace-ID` & validated `Idempotency-Key` supported) |
 | `POST` | `/api/v1/compile-config` | Compile deterministic 5-gate `SandboxLaunchPlan` directly from a `Cordonfile`, TOML, or JSON config |
 | `POST` | `/api/v1/evaluate-l7` | Simulate L7 URL/method/payload policy & secret scan (`Trace-ID` & validated `Idempotency-Key` supported) |

@@ -150,15 +150,57 @@
       "RawMicroVmSpec": {
         "properties": {
           "backend": {
+            "enum": [
+              "native-bwrap",
+              "qemu-microvm",
+              "firecracker",
+              "krun"
+            ],
             "type": "string"
           },
           "disk_mode": {
+            "enum": [
+              "virtio-fs-live",
+              "ephemeral-tmpfs",
+              "btrfs-cow-overlay",
+              "snapshot-restore"
+            ],
+            "type": "string"
+          },
+          "kernel_image": {
             "type": "string"
           },
           "memory_mib": {
+            "maximum": 65536,
+            "minimum": 128,
             "type": "integer"
           },
+          "rate_limits": {
+            "properties": {
+              "disk_bandwidth_mib_s": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "disk_iops": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "net_bandwidth_mbit_s": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "rootfs_image": {
+            "type": "string"
+          },
+          "snapshot": {
+            "type": "string"
+          },
           "vcpus": {
+            "maximum": 32,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -217,6 +259,21 @@
       },
       "SandboxUpdateRequest": {
         "properties": {
+          "clear_config": {
+            "type": "boolean"
+          },
+          "clear_cpu_quota_percent": {
+            "type": "boolean"
+          },
+          "clear_memory_limit_mb": {
+            "type": "boolean"
+          },
+          "clear_microvm": {
+            "type": "boolean"
+          },
+          "clear_pids_max": {
+            "type": "boolean"
+          },
           "command": {
             "items": {
               "type": "string"
@@ -423,6 +480,26 @@
           }
         },
         "summary": "API v1 health status"
+      }
+    },
+    "/api/v1/images": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Image inventory"
+          }
+        },
+        "summary": "List allowlisted MicroVM kernel and rootfs images"
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Job list"
+          }
+        },
+        "summary": "List sandbox jobs"
       }
     },
     "/api/v1/meta": {
@@ -658,6 +735,175 @@
           }
         },
         "summary": "List audit events associated with a sandbox"
+      }
+    },
+    "/api/v1/sandboxes/{id}/logs": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Job log lines"
+          }
+        },
+        "summary": "Read the latest sandbox job log"
+      }
+    },
+    "/api/v1/sandboxes/{id}/run": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Started job"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Start a sandbox as a managed job"
+      }
+    },
+    "/api/v1/sandboxes/{id}/snapshots": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Snapshot job"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Create a named Firecracker snapshot"
+      }
+    },
+    "/api/v1/sandboxes/{id}/status": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Job status or null"
+          }
+        },
+        "summary": "Get the latest sandbox job status"
+      }
+    },
+    "/api/v1/sandboxes/{id}/stop": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stopped job"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Stop the active sandbox job"
+      }
+    },
+    "/api/v1/snapshots": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Snapshot inventory"
+          }
+        },
+        "summary": "List named snapshots"
+      }
+    },
+    "/api/v1/snapshots/{name}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Delete a named snapshot"
       }
     },
     "/api/v1/templates": {

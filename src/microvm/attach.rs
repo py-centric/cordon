@@ -6,14 +6,9 @@ use crate::domain::{
 };
 use crate::error::CordonError;
 
+use super::bindings::bind_cordon_executable;
+pub(super) use super::bindings::bind_vmm_binaries;
 use super::{OVERLAY_DIR, VM_RUNTIME_DIR, compile_microvm_plan};
-
-fn cordon_executable() -> String {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| std::fs::canonicalize(p).ok())
-        .map_or_else(|| "cordon".to_owned(), |p| p.to_string_lossy().into_owned())
-}
 
 /// Rewrites a compiled Gate 1-3 [`SandboxLaunchPlan`] so its Bubblewrap tail runs the Gate 3.5
 /// supervisor (`cordon vm supervise`) instead of the workload, binds only the device nodes and
@@ -69,6 +64,7 @@ pub fn attach_microvm_plan(
     extra.extend(["--dir".to_owned(), VM_RUNTIME_DIR.to_owned()]);
     extra.extend(["--dir".to_owned(), format!("{VM_RUNTIME_DIR}/bin")]);
     bind_vmm_binaries(&mut vm_plan, &mut extra);
+    let cordon = bind_cordon_executable(&mut extra);
     if let Some(kernel) = spec.kernel_image() {
         extra.extend([
             "--ro-bind".to_owned(),
@@ -83,16 +79,24 @@ pub fn attach_microvm_plan(
             rootfs.as_str().to_owned(),
         ]);
     }
+    let snapshot_create = plan.env_overrides.contains_key("CORDON_VM_SNAPSHOT_CREATE");
+    if spec.snapshot().is_some() || snapshot_create {
+        let root = std::path::Path::new(crate::domain::SnapshotName::ROOT);
+        let _ = std::fs::create_dir_all(root);
+        let root = root.to_string_lossy().into_owned();
+        let flag = if snapshot_create {
+            "--bind"
+        } else {
+            "--ro-bind"
+        };
+        extra.extend([flag.to_owned(), root.clone(), root]);
+    }
     if spec.disk_mode() == VmDiskMode::BtrfsCowOverlay {
         extra.extend([
             "--bind".to_owned(),
             OVERLAY_DIR.to_owned(),
             OVERLAY_DIR.to_owned(),
         ]);
-    }
-    if let Some(snapshot) = spec.snapshot() {
-        let dir = snapshot.directory();
-        extra.extend(["--ro-bind".to_owned(), dir.clone(), dir]);
     }
     if std::path::Path::new(crate::microvm::supervise::TAP_LOCK_DIR).is_dir() {
         extra.extend([
@@ -118,7 +122,7 @@ pub fn attach_microvm_plan(
 
     let spec_json = serde_json::to_string(spec)?;
     let mut supervisor = vec![
-        cordon_executable(),
+        cordon,
         "vm".to_owned(),
         "supervise".to_owned(),
         "--spec-json".to_owned(),
@@ -187,49 +191,6 @@ pub fn attach_microvm_plan(
     plan.gates_applied = rewritten_gates;
     plan.microvm = Some(vm_plan);
     Ok(())
-}
-
-/// Binds resolved VMM binaries into the sandbox tmpfs so installs outside the exported view
-/// (for example `~/.local/bin/firecracker` when `$HOME` is masked) remain runnable.
-pub(super) fn bind_vmm_binaries(
-    plan: &mut crate::domain::MicroVmExecutionPlan,
-    extra: &mut Vec<String>,
-) {
-    let mut bound = std::collections::BTreeSet::new();
-    bind_vmm_argv(&mut plan.vmm_argv, extra, &mut bound);
-    if let Some(argv) = plan.virtiofsd_argv.as_mut() {
-        bind_vmm_argv(argv, extra, &mut bound);
-    }
-}
-
-fn bind_vmm_argv(
-    argv: &mut [String],
-    extra: &mut Vec<String>,
-    bound: &mut std::collections::BTreeSet<String>,
-) {
-    let Some(name) = argv.first().cloned() else {
-        return;
-    };
-    let Some(resolved) = crate::sandbox::find_binary_on_path(&name) else {
-        return;
-    };
-    let base = std::path::Path::new(&resolved)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("vmm");
-    let dest = format!("{VM_RUNTIME_DIR}/bin/{base}");
-    if bound.insert(dest.clone()) {
-        // The runtime canonicalizes both sides of a bind before emitting it, so the
-        // sandbox-side destination must also exist on the host path.
-        let _ = std::fs::create_dir_all(format!("{VM_RUNTIME_DIR}/bin"));
-        let _ = std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&dest);
-        extra.extend(["--ro-bind".to_owned(), resolved, dest.clone()]);
-    }
-    argv[0] = dest;
 }
 
 fn guest_init_source() -> Option<String> {
