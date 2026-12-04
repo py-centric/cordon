@@ -2,6 +2,19 @@
 
 pub(super) const AF: &[(&str, &str)] = &[
     ("app.title", "Cordon Beheerplatform"),
+    ("status.refreshing", "verfris..."),
+    (
+        "status.refresh_in_progress",
+        "'n Verfrissing is reeds aan die gang.",
+    ),
+    (
+        "status.operation_in_progress",
+        "'n Bewerking is reeds aan die gang.",
+    ),
+    (
+        "form.qemu_unqualified",
+        "QEMU MicroVM is eksperimenteel in hierdie vrystelling; kwalifiseer dit op jou gasheer voordat jy daarop staatmaak.",
+    ),
     ("nav.plan", "Plan"),
     ("nav.status", "Status"),
     ("nav.logs", "Logs"),
@@ -50,7 +63,6 @@ pub(super) const AF: &[(&str, &str)] = &[
     ("toolbar.delete", "Verwyder"),
     ("toolbar.run", "Hardloop"),
     ("toolbar.stop", "Stop"),
-    ("toolbar.cancel", "Kanselleer"),
     ("confirm.cancel", "Kanselleer"),
     ("confirm.confirm", "Bevestig"),
     ("form.general", "Algemeen"),
@@ -104,6 +116,13 @@ pub(super) const AF: &[(&str, &str)] = &[
 
 pub(super) const ZU: &[(&str, &str)] = &[
     ("app.title", "Isistimu Yokulawula ye-Cordon"),
+    ("status.refreshing", "iyahlaziya..."),
+    ("status.refresh_in_progress", "Ukuhlaziya kusaqhubeka."),
+    ("status.operation_in_progress", "Umsebenzi usaqhubeka."),
+    (
+        "form.qemu_unqualified",
+        "I-QEMU MicroVM iyahlolwa kule sikhululo; yiqinisekise kusiphathi sakho ngaphambi kokuyethemba.",
+    ),
     ("nav.plan", "Uhlelo"),
     ("nav.status", "Isimo"),
     ("nav.logs", "Amalogi"),
