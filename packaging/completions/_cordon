@@ -582,6 +582,7 @@ _arguments "${_arguments_options[@]}" : \
 '--profile=[Initial workload profile (\`ai-agent\`, \`untrusted-code\`, \`package-build\`, \`network-audit\`, \`gui-desktop\`, \`airgapped\`)]:PROFILE:(ai-agent untrusted-code package-build network-audit gui-desktop airgapped)' \
 '-w+[Initial workspace directory]:WORKSPACE:_files -/' \
 '--workspace=[Initial workspace directory]:WORKSPACE:_files -/' \
+'--theme=[Colour theme (\`dark\`, \`light\`, \`high-contrast\`, \`monochrome\`, \`terminal\`, \`nord\`, \`solarized-dark\`, \`solarized-light\`, \`dracula\`, \`gruvbox-dark\`, \`gruvbox-light\`)]:THEME:_default' \
 '--snapshot[Render a static non-interactive frame snapshot and exit immediately]' \
 '--json[Emit machine-parseable JSON to stdout while routing diagnostics to stderr]' \
 '--allow-reserved-env[Permit reserved environment keys (SSL_CERT_FILE, HTTPS_PROXY, LD_PRELOAD, ...) to be set from configs or \`--env\`; overrides are recorded as audited warnings]' \

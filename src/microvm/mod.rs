@@ -4,12 +4,12 @@
 //! the VMM argv / Firecracker API sequence and the guest command envelope, and rewrites a Gate 1-3
 //! [`crate::domain::SandboxLaunchPlan`] so the VMM itself runs confined by netns, AppArmor, and Bubblewrap.
 //! See `docs/design/microvm-isolation.md`.
-
 mod attach;
 #[cfg(test)]
 mod attach_tests;
 pub mod escalation;
 pub mod sandboxd_bridge;
+pub mod supervise;
 #[cfg(test)]
 mod tests;
 

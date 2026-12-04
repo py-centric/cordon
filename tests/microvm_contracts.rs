@@ -159,7 +159,7 @@ async fn microvm_compile_endpoint_returns_plan_or_422() {
 }
 
 #[tokio::test]
-async fn microvm_live_run_is_refused_with_unavailable() {
+async fn microvm_live_run_requires_real_images_and_dry_run_remains_available() {
     let ws = std::env::temp_dir();
     let ws_str = ws.to_string_lossy().into_owned();
     let cli = CordonCli::parse_from([
@@ -179,13 +179,9 @@ async fn microvm_live_run_is_refused_with_unavailable() {
         "true",
     ]);
     let result = execute_cli(cli).await;
-    let Err(err) = result else {
-        panic!("live MicroVM run must be refused");
-    };
-    assert!(matches!(
-        err.downcast_ref::<CordonError>(),
-        Some(CordonError::MicroVmUnavailable(_))
-    ));
+    if let Ok(code) = result {
+        assert_ne!(code, 0, "live MicroVM run without images must fail");
+    }
 
     let dry = CordonCli::parse_from([
         "cordon",

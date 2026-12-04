@@ -133,6 +133,9 @@ EOF
     sysctl -w net.ipv4.ip_forward=1 >/dev/null
     sysctl -w "net.ipv4.conf.${VETH_HOST}.route_localnet=0" >/dev/null 2>&1 || true
 
+    # Per-run MicroVM tap-slot locks, writable by the cordon group.
+    install -d -o root -g cordon -m 0770 /run/cordon/tap 2>/dev/null || mkdir -p /run/cordon/tap
+
     # FR-4.2: Transparent Port Redirection (TCP 80 & 443 -> mitmproxy :8080)
     iptables -t nat -A PREROUTING -i "$VETH_HOST" -p tcp -m multiport --dports 80,443 -j REDIRECT --to-ports "$MITM_PORT"
 

@@ -292,12 +292,21 @@ pub fn handle_evaluate_url(
 
 pub fn handle_vm(action: VmSubcommand) -> Result<i32> {
     match action {
-        VmSubcommand::Supervise { run_id, .. } => {
-            log_stderr_diagnostic("ERROR", "microvm.supervise", &run_id);
-            Err(CordonError::MicroVmUnavailable(
-                "the Gate 3.5 supervisor (cordon-guest-init transport) is not available in this build yet".to_owned(),
-            )
-            .into())
+        VmSubcommand::Supervise {
+            spec_json,
+            run_id,
+            tap,
+            forward_env,
+            argv,
+        } => {
+            log_stderr_diagnostic("INFO", "microvm.supervise", &run_id);
+            Ok(crate::microvm::supervise::supervise(
+                &spec_json,
+                &run_id,
+                &tap,
+                &forward_env,
+                &argv,
+            )?)
         }
     }
 }

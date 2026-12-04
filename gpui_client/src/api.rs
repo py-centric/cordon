@@ -132,3 +132,123 @@ impl ApiClient {
         serde_json::from_value(events).map_err(|e| format!("decode events: {e}"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    use super::*;
+
+    fn record_json() -> String {
+        serde_json::json!({
+            "id": "id-1",
+            "name": "demo",
+            "profile": "ai-agent",
+            "workspace": ".",
+            "command": ["true"],
+            "memory_limit_mb": 512,
+            "cpu_quota_percent": 100,
+            "pids_max": 64,
+            "status": "configured",
+            "created_at": "now",
+            "updated_at": "now"
+        })
+        .to_string()
+    }
+
+    fn spawn_mock() -> (String, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap_or_else(|e| panic!("bind: {e}"));
+        let addr = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("addr: {e}"));
+        let handle = std::thread::spawn(move || {
+            for _ in 0..12 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut raw = Vec::new();
+                let mut buf = [0_u8; 1024];
+                loop {
+                    let Ok(n) = stream.read(&mut buf) else { break };
+                    if n == 0 {
+                        break;
+                    }
+                    raw.extend_from_slice(&buf[..n]);
+                    if raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let text = String::from_utf8_lossy(&raw);
+                let first = text.lines().next().unwrap_or_default();
+                let path = first.split_whitespace().nth(1).unwrap_or("/");
+                let body = if path == "/api/v1/sandboxes" && first.starts_with("GET") {
+                    format!("[{}]", record_json())
+                } else if path.contains("/events") && first.starts_with("GET") {
+                    if path.starts_with("/api/v1/events") {
+                        "{\"events\":[]}".to_owned()
+                    } else {
+                        "[]".to_owned()
+                    }
+                } else if path.contains("/compile") {
+                    "{\"profile_name\":\"ai-agent\"}".to_owned()
+                } else if path == "/health" {
+                    "{\"status\":\"ok\"}".to_owned()
+                } else if path == "/api/v1/doctor" {
+                    "{\"healthy\":true}".to_owned()
+                } else if first.starts_with("DELETE") {
+                    "{}".to_owned()
+                } else {
+                    record_json()
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    #[test]
+    fn client_covers_sandbox_crud_monitoring_and_compile() {
+        let (base, handle) = spawn_mock();
+        let client = ApiClient::new(base.clone(), Some("token".to_owned()))
+            .unwrap_or_else(|e| panic!("client: {e}"));
+        let records = client
+            .list_sandboxes()
+            .unwrap_or_else(|e| panic!("list: {e}"));
+        assert_eq!(records.len(), 1);
+        let form = crate::model::SandboxForm::from_record(&records[0]);
+        assert_eq!(
+            client
+                .create_sandbox(&form)
+                .unwrap_or_else(|e| panic!("create: {e}"))
+                .name,
+            "demo"
+        );
+        assert_eq!(
+            client
+                .update_sandbox("id-1", &form, Some("running"))
+                .unwrap_or_else(|e| panic!("update: {e}"))
+                .name,
+            "demo"
+        );
+        assert!(client.delete_sandbox("id-1").is_ok());
+        assert!(client.compile_sandbox("id-1").is_ok());
+        assert!(client.sandbox_events("id-1").is_ok());
+        assert!(client.events().is_ok());
+        assert!(client.health().is_ok());
+        assert!(client.doctor().is_ok());
+        assert_eq!(client.base(), base.trim_end_matches('/'));
+        drop(handle);
+    }
+
+    #[test]
+    fn client_rejects_invalid_tokens() {
+        assert!(ApiClient::new("http://127.0.0.1:1", Some("bad\n".to_owned())).is_err());
+        assert!(ApiClient::new("http://127.0.0.1:1", None).is_ok());
+    }
+}

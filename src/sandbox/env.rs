@@ -110,7 +110,7 @@ pub(super) fn apply_binary_masking(
     let masked_binaries: Vec<String> = masked_set.into_iter().collect();
     for bin_path in &masked_binaries {
         bwrap_argv.extend([
-            "--ro-bind".to_owned(),
+            "--ro-bind-try".to_owned(),
             "/dev/null".to_owned(),
             bin_path.clone(),
         ]);

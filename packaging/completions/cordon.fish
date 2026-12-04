@@ -387,6 +387,7 @@ network-audit\t''
 gui-desktop\t''
 airgapped\t''"
 complete -c cordon -n "__fish_cordon_using_subcommand tui" -s w -l workspace -d 'Initial workspace directory' -r -f -a "(__fish_complete_directories)"
+complete -c cordon -n "__fish_cordon_using_subcommand tui" -l theme -d 'Colour theme (`dark`, `light`, `high-contrast`, `monochrome`, `terminal`, `nord`, `solarized-dark`, `solarized-light`, `dracula`, `gruvbox-dark`, `gruvbox-light`)' -r
 complete -c cordon -n "__fish_cordon_using_subcommand tui" -l snapshot -d 'Render a static non-interactive frame snapshot and exit immediately'
 complete -c cordon -n "__fish_cordon_using_subcommand tui" -l json -d 'Emit machine-parseable JSON to stdout while routing diagnostics to stderr'
 complete -c cordon -n "__fish_cordon_using_subcommand tui" -l allow-reserved-env -d 'Permit reserved environment keys (SSL_CERT_FILE, HTTPS_PROXY, LD_PRELOAD, ...) to be set from configs or `--env`; overrides are recorded as audited warnings'

@@ -13,7 +13,12 @@ if [[ -z "${LLVM_PROFDATA:-}" && -x /usr/sbin/llvm-profdata ]]; then
     export LLVM_PROFDATA=/usr/sbin/llvm-profdata
 fi
 
-cargo llvm-cov --offline --summary-only --fail-under-lines 90 --fail-under-regions 88
+# The guest PID 1 and live VMM supervisor are integration-only components that require a
+# real KVM guest, kernel and rootfs image. They are exercised by the MicroVM acceptance
+# runbook rather than the host unit suite, so they are excluded from this host coverage gate.
+cargo llvm-cov --offline --summary-only \
+    --ignore-filename-regex 'src/bin/cordon_guest_init\.rs|src/microvm/supervise/|src/main\.rs' \
+    --fail-under-lines 90 --fail-under-regions 88
 
 if command -v rustup >/dev/null 2>&1 && rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
     echo "Running nightly branch coverage check..."

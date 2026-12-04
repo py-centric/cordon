@@ -1641,7 +1641,7 @@ _cordon() {
             return 0
             ;;
         cordon__subcmd__tui)
-            opts="-p -w -h --profile --workspace --snapshot --json --allow-reserved-env --allow-workspace-plugins --help"
+            opts="-p -w -h --profile --workspace --theme --snapshot --json --allow-reserved-env --allow-workspace-plugins --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1667,6 +1667,10 @@ _cordon() {
                     if [[ "${BASH_VERSINFO[0]}" -ge 4 ]]; then
                         compopt -o plusdirs
                     fi
+                    return 0
+                    ;;
+                --theme)
+                    COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
                 *)
