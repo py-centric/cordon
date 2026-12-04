@@ -36,11 +36,6 @@ pub struct CliPlanCompileInput<'a> {
 /// Refuses live execution of MicroVM plans until the guest agent and supervisor ship
 /// (`--dry-run`, `inspect-cmd`, and the API compile plans normally).
 pub fn ensure_live_launch_supported(plan: &SandboxLaunchPlan) -> Result<(), CordonError> {
-    if plan.microvm.is_some() {
-        return Err(CordonError::MicroVmUnavailable(
-            "live MicroVM launch is not available in this build yet; use --dry-run or inspect-cmd to review the Gate 3.5 plan".to_owned(),
-        ));
-    }
     if std::env::var("CORDON_REQUIRE_APPARMOR").is_ok_and(|value| value == "1")
         && !plan.full_argv.iter().any(|arg| arg == "aa-exec")
     {

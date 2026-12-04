@@ -230,3 +230,75 @@ fn parse_optional_u32(label: &str, value: &str) -> Result<Option<u32>, String> {
         .map(Some)
         .map_err(|_| format!("{label} must be a non-negative integer"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record() -> SandboxRecord {
+        SandboxRecord {
+            id: "id-1".to_owned(),
+            name: "demo".to_owned(),
+            profile: "ai-agent".to_owned(),
+            workspace: ".".to_owned(),
+            config_content: None,
+            config_format: None,
+            command: vec!["/bin/true".to_owned()],
+            memory_limit_mb: Some(512),
+            cpu_quota_percent: Some(100),
+            pids_max: Some(64),
+            microvm: Some(serde_json::json!({
+                "backend": "firecracker",
+                "vcpus": 1,
+                "memory_mib": 256,
+                "disk_mode": "ephemeral-tmpfs"
+            })),
+            status: SandboxStatus::Configured,
+            last_error: None,
+            created_at: "now".to_owned(),
+            updated_at: "now".to_owned(),
+        }
+    }
+
+    #[test]
+    fn form_payload_round_trips_records_and_microvm_fields() {
+        let form = SandboxForm::from_record(&record());
+        assert_eq!(form.name, "demo");
+        assert_eq!(form.microvm_backend, "firecracker");
+        let payload = form.payload().unwrap_or_else(|e| panic!("payload: {e}"));
+        assert_eq!(payload["name"], "demo");
+        assert_eq!(payload["memory_limit_mb"], 512);
+        assert_eq!(payload["microvm"]["backend"], "firecracker");
+        assert_eq!(payload["microvm"]["vcpus"], 1);
+    }
+
+    #[test]
+    fn form_rejects_missing_name_workspace_command_and_bad_numbers() {
+        let mut form = SandboxForm::default();
+        form.name.clear();
+        assert!(form.payload().is_err());
+        form.name = "x".to_owned();
+        form.workspace.clear();
+        assert!(form.payload().is_err());
+        form.workspace = ".".to_owned();
+        form.command.clear();
+        assert!(form.payload().is_err());
+        form.command = "true".to_owned();
+        form.memory_limit_mb = "not-a-number".to_owned();
+        assert!(form.payload().is_err());
+    }
+
+    #[test]
+    fn status_labels_and_empty_microvm_are_stable() {
+        assert_eq!(SandboxStatus::Configured.label(), "configured");
+        assert_eq!(SandboxStatus::Running.label(), "running");
+        assert_eq!(SandboxStatus::Stopped.label(), "stopped");
+        assert_eq!(SandboxStatus::Error.label(), "error");
+        let mut record = record();
+        record.microvm = None;
+        record.config_content = Some("FROM ai-agent".to_owned());
+        let form = SandboxForm::from_record(&record);
+        assert_eq!(form.microvm_backend, "none");
+        assert_eq!(form.config_content, "FROM ai-agent");
+    }
+}

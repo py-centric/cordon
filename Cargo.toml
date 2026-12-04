@@ -14,6 +14,10 @@ publish = false
 name = "cordon"
 path = "src/main.rs"
 
+[[bin]]
+name = "cordon-guest-init"
+path = "src/bin/cordon_guest_init.rs"
+
 [lib]
 name = "cordon"
 path = "src/lib.rs"
@@ -21,6 +25,7 @@ path = "src/lib.rs"
 [dependencies]
 anyhow = "1.0"
 axum = "0.8"
+base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4.6", features = ["derive"] }
 clap_complete = "4.6"
@@ -28,6 +33,7 @@ crossterm = "0.28"
 http-body-util = "0.1"
 hyper = { version = "1.12", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "tokio", "http1"] }
+nix = { version = "0.31", features = ["mount", "sched", "process", "term", "socket", "fs", "user", "reboot"] }
 ratatui = "0.29"
 regex = "1.12"
 serde = { version = "1.0", features = ["derive"] }

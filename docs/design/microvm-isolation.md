@@ -1,7 +1,7 @@
 # MicroVM Isolation Plane (Gate 3.5): Design
 
-> Status: in progress. The compile-time plane (domain model, config, plan compiler, CLI/API,
-> doctor) lands first; the guest agent, live launch, and snapshots (sections 7-9) follow.
+> Status: live Gate 3.5 supervisor and guest PID 1 implemented. Snapshots remain the
+> Firecracker follow-up described in section 9.
 
 **Licence:** AGPL-3.0-only (open core). Firecracker (Apache-2.0), QEMU (GPL-2.0), virtiofsd (Apache-2.0/BSD) and libkrun (Apache-2.0) are only ever **invoked as external binaries**. Nothing is linked or vendored.
 
@@ -146,7 +146,7 @@ All new errors return stable, path-free `detail` strings, consistent with `stabl
 
 ## 7. Guest agent: `cordon-guest-init`
 
-This is a new workspace crate (`crates/cordon-guest-init`): Rust, static musl binary, `#![forbid(unsafe_code)]`, no network listeners. It runs as PID 1 and does the following:
+This is a dedicated binary target (`cordon-guest-init`): Rust, `#![forbid(unsafe_code)]`, no network listeners, packaged at `/usr/lib/cordon/cordon-guest-init`. It runs as PID 1 and does the following:
 
 1. Mounts `proc`, `sys`, `dev`, and a tmpfs on `/run` and `/tmp`.
 2. Sets up the root:

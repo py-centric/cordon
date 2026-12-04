@@ -92,6 +92,20 @@ pub fn attach_microvm_plan(
         let dir = snapshot.directory();
         extra.extend(["--ro-bind".to_owned(), dir.clone(), dir]);
     }
+    if std::path::Path::new(crate::microvm::supervise::TAP_LOCK_DIR).is_dir() {
+        extra.extend([
+            "--bind".to_owned(),
+            crate::microvm::supervise::TAP_LOCK_DIR.to_owned(),
+            crate::microvm::supervise::TAP_LOCK_DIR.to_owned(),
+        ]);
+    }
+    if let Some(source) = guest_init_source() {
+        extra.extend([
+            "--ro-bind".to_owned(),
+            source,
+            crate::microvm::GUEST_INIT_PATH.to_owned(),
+        ]);
+    }
 
     let spec_json = serde_json::to_string(spec)?;
     let mut supervisor = vec![
@@ -164,6 +178,20 @@ pub fn attach_microvm_plan(
     plan.gates_applied = rewritten_gates;
     plan.microvm = Some(vm_plan);
     Ok(())
+}
+
+fn guest_init_source() -> Option<String> {
+    let installed = std::path::Path::new(crate::microvm::GUEST_INIT_PATH);
+    if installed.is_file() {
+        return Some(crate::microvm::GUEST_INIT_PATH.to_owned());
+    }
+    let sibling = std::env::current_exe()
+        .ok()?
+        .parent()?
+        .join("cordon-guest-init");
+    sibling
+        .is_file()
+        .then(|| sibling.to_string_lossy().into_owned())
 }
 
 fn device_rw_accessible(path: &str) -> Result<(), String> {

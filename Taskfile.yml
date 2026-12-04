@@ -310,6 +310,22 @@ tasks:
     cmds:
       - cd gpui_client && cargo run --offline
 
+  gui:test:
+    desc: 'Run GPUI client unit tests'
+    cmds:
+      - cd gpui_client && cargo test --offline
+
+  gui:coverage:
+    desc: 'Cover GPUI API/model logic (UI rendering excluded; >= 85% lines, >= 75% regions)'
+    cmds:
+      - |
+        cd gpui_client
+        export LLVM_COV="${LLVM_COV:-/usr/sbin/llvm-cov}"
+        export LLVM_PROFDATA="${LLVM_PROFDATA:-/usr/sbin/llvm-profdata}"
+        cargo llvm-cov --offline --summary-only \
+          --ignore-filename-regex 'src/(ui/|main\.rs)' \
+          --fail-under-lines 85 --fail-under-regions 75
+
   ci:
     desc: 'Full deterministic ADR-L0-DX-07 CI pipeline'
     cmds:

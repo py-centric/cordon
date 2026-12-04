@@ -211,18 +211,27 @@ Live launches apply memory, CPU and PID limits through `systemd-run --scope`:
 
 Quotas fail closed when `systemd-run` is unavailable. Set `CORDON_ALLOW_UNENFORCED_QUOTAS=1` only on a deliberately degraded host. Use `CORDON_REQUIRE_APPARMOR=1` to additionally refuse launches without an enforce-mode AppArmor profile.
 
-### 4.5 Optional Gate 3.5: KVM MicroVM Isolation (preview)
+### 4.5 Optional Gate 3.5: KVM MicroVM Isolation
 
 For workloads where a host-kernel exploit is in scope (binary detonation, fuzzing, untrusted root), Cordon can run the workload under a dedicated guest kernel. The VMM itself runs **inside** Gates 1-3, so guest traffic still passes through the L7 policy and PCAP gates, and live-workspace guests inherit the read-only `.git` protection. Two engines are planned: QEMU `-M microvm` (live workspace over virtio-fs) and Firecracker (sealed block images, snapshot restore).
 
-This release ships the compile-time plane: validation, `[vm]` / `VM_*` config, `--vm-*` flags, the `vm` field on `POST /api/v1/compile`, AppArmor (`render-apparmor --microvm`) and tap-pool (`render-netns --microvm`) rendering, and doctor probes. Review plans with `--dry-run` or `inspect-cmd`; live MicroVM launch exits with code 69 until the guest agent ships.
+Cordon now ships the live Gate 3.5 supervisor and `cordon-guest-init` guest PID 1. QEMU `-M microvm` uses virtio-fs for live workspaces; Firecracker uses sealed ext4 images. The supervisor starts virtiofsd and the VMM inside Gates 1-3, applies the Firecracker API sequence, sends the versioned command envelope over virtio-serial or vsock, waits for the guest exit event, and cleans up run-scoped images and sockets. Prerequisites are `/dev/kvm`, the selected VMM, `virtiofsd` for QEMU, a kernel/rootfs image, and `mke2fs` for sealed workspaces. Review plans with `--dry-run` or `inspect-cmd`.
 
 ```bash
+# Review the plan first
 cordon run --dry-run -p untrusted-code -w /tmp/sample \
   --vm-backend firecracker \
   --vm-kernel /var/lib/cordon/kernels/vmlinux-microvm \
   --vm-rootfs /var/lib/cordon/images/alpine-audit.erofs -- ./sample
+
+# Live launch (requires /dev/kvm, Firecracker, a MicroVM kernel and rootfs)
+cordon run -p untrusted-code -w /tmp/sample \
+  --vm-backend firecracker \
+  --vm-kernel /var/lib/cordon/kernels/vmlinux-microvm \
+  --vm-rootfs /var/lib/cordon/images/alpine-audit.erofs -- ./sample
 ```
+
+The packaged `.deb` and tarball install `cordon-guest-init` at `/usr/lib/cordon/cordon-guest-init`. Development builds resolve the sibling `cordon-guest-init` binary automatically. Sealed block guests require `mke2fs`; QEMU live-workspace guests require `qemu-system-x86_64` and `virtiofsd`.
 
 Design, threat model, and roadmap: [`docs/design/microvm-isolation.md`](docs/design/microvm-isolation.md).
 
@@ -312,9 +321,12 @@ cordon serve --host 127.0.0.1 --port 8095
 
 # Terminal 2
 CORDON_API_URL=http://127.0.0.1:8095 task gui:run
+
+# GPUI API/model coverage gate (rendering excluded)
+task gui:coverage
 ```
 
-The workbench is a separate crate (`gpui_client/`) so the headless engine and TUI remain independent. It stores nothing locally; all CRUD state lives in the control plane's `sandboxes.json` (`$CORDON_STATE_DIR`, `$XDG_DATA_HOME/cordon`, or `~/.local/share/cordon`). MicroVM definitions can be created and compiled, but live MicroVM launch remains the documented compile-only preview.
+The workbench is a separate crate (`gpui_client/`) so the headless engine and TUI remain independent. It stores nothing locally; all CRUD state lives in the control plane's `sandboxes.json` (`$CORDON_STATE_DIR`, `$XDG_DATA_HOME/cordon`, or `~/.local/share/cordon`). MicroVM definitions can be created, configured and compiled; live launch requires the host KVM, VMM and image prerequisites described in section 4.5.
 
 ## 8. HTTP Control Plane API (`axum` on `:8095`)
 
