@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Supported MicroVM backends, using the server's wire vocabulary.
-pub const BACKENDS: &[&str] = &["native-bwrap", "qemu-microvm", "firecracker", "krun"];
+pub const BACKENDS: &[&str] = &["native-bwrap", "qemu-microvm", "firecracker"];
 /// Supported disk modes.
 pub const DISK_MODES: &[&str] = &[
     "virtio-fs-live",
