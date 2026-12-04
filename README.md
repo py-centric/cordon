@@ -314,7 +314,7 @@ If `AGPL-3.0-only` is blocked by your procurement or distribution policy (for ex
 
 ## 7.1 Native GPUI Sandbox Workbench (`gpui_client/`)
 
-The GPUI desktop client is the primary desktop operations console. It provides full sandbox CRUD, resource quota editing, MicroVM lifecycle and snapshots, launch-plan inspection, host Doctor reports, audit monitoring, the five-gate explainer, an L7 policy simulator, arbitrary Cordonfile preview, light/dark/high-contrast themes, and `en`/`af`/`zu` localization. Flutter remains the mobile, tablet, and web companion:
+The GPUI desktop client is the primary desktop operations console. It provides full sandbox CRUD, resource quota editing, MicroVM lifecycle and snapshots, launch-plan inspection, host Doctor reports, audit monitoring, the five-gate explainer, an L7 policy simulator, arbitrary Cordonfile preview, light/dark/high-contrast themes, and `en`/`af`/`zu` localization. Flutter remains the mobile, tablet, and web companion. Linux x86_64 on X11 and Wayland is the qualified desktop target for this release.
 
 ```bash
 # Terminal 1
@@ -327,11 +327,13 @@ CORDON_API_URL=http://127.0.0.1:8095 task gui:run
 task gui:build
 bash scripts/package-dist.sh gui
 
-# GPUI API/model coverage gate (rendering excluded)
+# GPUI actions, state, API, form, editor, and theme coverage gate
 task gui:coverage
 ```
 
-The workbench is a separate crate (`gpui_client/`) so the headless engine and TUI remain independent. It stores nothing locally; all CRUD state lives in the control plane's `sandboxes.json` (`$CORDON_STATE_DIR`, `$XDG_DATA_HOME/cordon`, or `~/.local/share/cordon`). It can create, configure, compile, run, stop, and inspect sandboxes and MicroVM definitions, including kernel/rootfs images, snapshots, and rate limits. Live launch requires the host KVM, VMM and image prerequisites described in section 4.5; snapshot creation additionally requires write access to `/var/lib/cordon/snapshots`.
+The workbench is a separate crate (`gpui_client/`) so the headless engine and TUI remain independent. It stores nothing locally; all CRUD state lives in the control plane's `sandboxes.json` (`$CORDON_STATE_DIR`, `$XDG_DATA_HOME/cordon`, or `~/.local/share/cordon`). It can create, configure, compile, run, stop, and inspect sandboxes and MicroVM definitions, including kernel/rootfs images, snapshots, and rate limits. Live launch requires the host KVM, VMM and image prerequisites described in section 4.5; snapshot creation additionally requires write access to `/var/lib/cordon/snapshots` and pauses the Firecracker guest before writing the snapshot.
+
+The client keeps one refresh in flight, backs off after consecutive failures, discards stale responses, and preserves in-progress edits when a save response arrives. It refuses to send a bearer token over plain HTTP to a non-loopback host, reports RFC 7807 problem details with trace IDs, bounds response sizes, encodes path segments, and sends `Idempotency-Key` on mutations. Tokens stay in memory for the session; an unreadable or empty token file is a startup error rather than a silent unauthenticated fallback.
 
 ## 8. HTTP Control Plane API (`axum` on `:8095`)
 
