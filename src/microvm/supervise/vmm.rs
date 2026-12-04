@@ -66,20 +66,39 @@ fn resolve_vmm_binary(name: &str) -> String {
     }
 }
 
+/// API calls that pause the guest before writing a full named snapshot.
+///
+/// Firecracker rejects `/snapshot/create` unless the microVM is paused first, so the
+/// pause and create calls are built together and kept in order.
+pub fn snapshot_api_calls(name: &str) -> Result<Vec<FirecrackerApiCall>, CordonError> {
+    let snapshot = SnapshotName::new(name)?;
+    let directory = snapshot.directory();
+    Ok(vec![
+        FirecrackerApiCall {
+            method: "PATCH".to_owned(),
+            path: "/vm".to_owned(),
+            body: serde_json::json!({ "state": "Paused" }),
+        },
+        FirecrackerApiCall {
+            method: "PUT".to_owned(),
+            path: "/snapshot/create".to_owned(),
+            body: serde_json::json!({
+                "snapshot_type": "Full",
+                "snapshot_path": format!("{directory}/vm.snap"),
+                "mem_file_path": format!("{directory}/vm.mem"),
+            }),
+        },
+    ])
+}
+
 /// Pauses the running Firecracker guest and writes a full named snapshot.
 pub fn create_snapshot(name: &str) -> Result<(), CordonError> {
     let snapshot = SnapshotName::new(name)?;
-    let directory = snapshot.directory();
-    std::fs::create_dir_all(&directory)?;
-    firecracker_put(&FirecrackerApiCall {
-        method: "PUT".to_owned(),
-        path: "/snapshot/create".to_owned(),
-        body: serde_json::json!({
-            "snapshot_type": "Full",
-            "snapshot_path": format!("{directory}/vm.snap"),
-            "mem_file_path": format!("{directory}/vm.mem"),
-        }),
-    })
+    std::fs::create_dir_all(snapshot.directory())?;
+    for call in snapshot_api_calls(name)? {
+        firecracker_put(&call)?;
+    }
+    Ok(())
 }
 
 fn firecracker_put(call: &FirecrackerApiCall) -> Result<(), CordonError> {
@@ -315,5 +334,24 @@ mod tests {
         assert!(firecracker_put(&call).is_err());
         let _ = handle.join();
         let _ = std::fs::remove_file(FC_API_SOCKET);
+    }
+
+    #[test]
+    fn snapshot_calls_pause_the_vm_before_creating_the_snapshot() {
+        let calls = snapshot_api_calls("warm-01").unwrap_or_else(|e| panic!("calls: {e}"));
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].method, "PATCH");
+        assert_eq!(calls[0].path, "/vm");
+        assert_eq!(calls[0].body["state"], "Paused");
+        assert_eq!(calls[1].method, "PUT");
+        assert_eq!(calls[1].path, "/snapshot/create");
+        assert_eq!(
+            calls[1].body["snapshot_path"],
+            "/var/lib/cordon/snapshots/warm-01/vm.snap"
+        );
+        assert_eq!(
+            calls[1].body["mem_file_path"],
+            "/var/lib/cordon/snapshots/warm-01/vm.mem"
+        );
     }
 }
