@@ -8,6 +8,7 @@ mod attach;
 #[cfg(test)]
 mod attach_tests;
 pub mod escalation;
+mod kernel;
 pub mod sandboxd_bridge;
 pub mod supervise;
 #[cfg(test)]
@@ -16,6 +17,8 @@ mod tests;
 use std::fmt::Write as _;
 
 use serde_json::json;
+
+use self::kernel::kernel_cmdline;
 
 pub use attach::{attach_microvm_plan, filesystem_type_of, microvm_doctor_checks};
 pub use escalation::{
@@ -120,18 +123,6 @@ fn rootfs_host_path(spec: &MicroVmSpec, run_id: &str) -> Option<String> {
         VmDiskMode::EphemeralTmpfs => spec.rootfs_image().map(|p| p.as_str().to_owned()),
         VmDiskMode::VirtioFsLive | VmDiskMode::SnapshotRestore => None,
     }
-}
-
-fn kernel_cmdline(spec: &MicroVmSpec, console: &str, control: &str) -> String {
-    let root = match spec.disk_mode() {
-        VmDiskMode::VirtioFsLive => format!("rootfstype=virtiofs root={VIRTIOFS_ROOT_TAG} rw"),
-        VmDiskMode::BtrfsCowOverlay => "root=/dev/vda rw".to_owned(),
-        VmDiskMode::EphemeralTmpfs | VmDiskMode::SnapshotRestore => "root=/dev/vda ro".to_owned(),
-    };
-    format!(
-        "console={console} quiet loglevel=0 reboot=k panic=-1 {root} init={GUEST_INIT_PATH} cordon.disk_mode={} cordon.ctl={control}",
-        spec.disk_mode().as_str()
-    )
 }
 
 fn build_envelope(spec: &MicroVmSpec, ctx: &MicroVmCompileContext) -> GuestExecEnvelope {

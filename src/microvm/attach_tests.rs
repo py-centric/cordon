@@ -137,6 +137,54 @@ fn attach_rejects_gui_profiles() {
 }
 
 #[test]
+fn vmm_binaries_are_bound_once_and_unresolved_names_are_left_alone() {
+    let s = spec(
+        IsolationBackend::Firecracker,
+        VmDiskMode::EphemeralTmpfs,
+        None,
+    );
+    let (plan, ws) = attached("airgapped", &s);
+    let mut vm = plan
+        .microvm
+        .clone()
+        .unwrap_or_else(|| panic!("microvm plan"));
+    vm.vmm_argv[0] = "sh".to_owned();
+    vm.virtiofsd_argv = Some(vec!["sh".to_owned(), "--socket".to_owned()]);
+    let mut extra = Vec::new();
+    super::attach::bind_vmm_binaries(&mut vm, &mut extra);
+    let expected = format!("{VM_RUNTIME_DIR}/bin/sh");
+    assert_eq!(vm.vmm_argv[0], expected);
+    assert_eq!(
+        vm.virtiofsd_argv.as_ref().map(|argv| argv[0].as_str()),
+        Some(expected.as_str())
+    );
+    assert_eq!(
+        extra
+            .windows(3)
+            .filter(|w| w[0] == "--ro-bind" && w[2].ends_with("/bin/sh"))
+            .count(),
+        1,
+        "the same helper must be bound once"
+    );
+
+    let mut empty = vm.clone();
+    empty.vmm_argv.clear();
+    empty.virtiofsd_argv = None;
+    let mut extra = Vec::new();
+    super::attach::bind_vmm_binaries(&mut empty, &mut extra);
+    assert_eq!(extra, Vec::<String>::new());
+
+    let mut missing = vm.clone();
+    missing.vmm_argv[0] = "cordon-vmm-missing".to_owned();
+    missing.virtiofsd_argv = None;
+    let mut extra = Vec::new();
+    super::attach::bind_vmm_binaries(&mut missing, &mut extra);
+    assert_eq!(missing.vmm_argv[0], "cordon-vmm-missing");
+    assert_eq!(extra, Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
+#[test]
 fn mountinfo_longest_prefix_selects_the_filesystem() {
     let mountinfo = "22 1 0:21 / / rw,relatime - ext4 /dev/sda1 rw\n\
                      40 22 0:35 / /var rw,relatime - btrfs /dev/sda2 rw\n";

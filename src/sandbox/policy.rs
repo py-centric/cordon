@@ -315,16 +315,44 @@ pub(super) fn emit_socket_masks(
     }
 }
 
-pub(super) fn find_binary_on_path(binary: &str) -> Option<String> {
-    let path_var = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path_var) {
-        let candidate = dir.join(binary);
-        if candidate.is_file() {
-            return Some(candidate.to_string_lossy().into_owned());
+pub(crate) fn find_binary_on_path(binary: &str) -> Option<String> {
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(binary);
+            if candidate.is_file() {
+                return Some(candidate.to_string_lossy().into_owned());
+            }
         }
     }
-    None
+    find_in_fallback_dirs(binary, fallback_dirs(binary))
 }
+
+/// Distro locations that install VMM helpers outside `PATH`.
+fn fallback_dirs(binary: &str) -> &'static [&'static str] {
+    match binary {
+        "virtiofsd" => &[
+            "/usr/lib",
+            "/usr/libexec",
+            "/usr/lib/qemu",
+            "/usr/local/libexec",
+            "/usr/local/lib",
+        ],
+        "firecracker" => &["/usr/bin", "/usr/local/bin", "/opt/firecracker"],
+        "qemu-system-x86_64" => &["/usr/bin", "/usr/sbin", "/usr/local/bin"],
+        _ => &[],
+    }
+}
+
+fn find_in_fallback_dirs(binary: &str, dirs: &[&str]) -> Option<String> {
+    dirs.iter()
+        .map(|dir| std::path::Path::new(dir).join(binary))
+        .find(|candidate| candidate.is_file())
+        .map(|candidate| candidate.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+#[path = "policy_tests.rs"]
+mod fallback_tests;
 
 #[cfg(test)]
 mod tests {

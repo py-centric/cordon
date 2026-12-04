@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
 use crate::domain::{FirecrackerApiCall, IsolationBackend, MicroVmExecutionPlan};
 use crate::error::CordonError;
 
-use super::super::{FC_API_SOCKET, VIRTIOFSD_SOCKET};
+use super::super::{FC_API_SOCKET, VIRTIOFSD_SOCKET, VM_RUNTIME_DIR};
 
 /// Starts virtiofsd (when required) and the VMM, then applies the Firecracker API sequence.
 pub fn start(plan: &MicroVmExecutionPlan) -> Result<(Option<Child>, Child), CordonError> {
     let virtiofsd = if let Some(argv) = &plan.virtiofsd_argv {
-        let mut command = Command::new(&argv[0]);
+        let program = resolve_vmm_binary(&argv[0]);
+        let mut command = Command::new(program);
         command
             .args(&argv[1..])
             .stdin(Stdio::null())
@@ -29,7 +30,8 @@ pub fn start(plan: &MicroVmExecutionPlan) -> Result<(Option<Child>, Child), Cord
         None
     };
 
-    let mut command = Command::new(&plan.vmm_argv[0]);
+    let vmm_program = resolve_vmm_binary(&plan.vmm_argv[0]);
+    let mut command = Command::new(vmm_program);
     command
         .args(&plan.vmm_argv[1..])
         .stdin(Stdio::inherit())
@@ -48,6 +50,22 @@ pub fn start(plan: &MicroVmExecutionPlan) -> Result<(Option<Child>, Child), Cord
     Ok((virtiofsd, vmm))
 }
 
+fn resolve_vmm_binary(name: &str) -> String {
+    if let Some(found) = crate::sandbox::find_binary_on_path(name) {
+        return found;
+    }
+    let base = Path::new(name)
+        .file_name()
+        .and_then(|base| base.to_str())
+        .unwrap_or(name);
+    let bound = format!("{VM_RUNTIME_DIR}/bin/{base}");
+    if Path::new(&bound).is_file() {
+        bound
+    } else {
+        name.to_owned()
+    }
+}
+
 fn firecracker_put(call: &FirecrackerApiCall) -> Result<(), CordonError> {
     let body = serde_json::to_string(&call.body)?;
     let mut stream = UnixStream::connect(FC_API_SOCKET).map_err(|e| {
@@ -64,8 +82,7 @@ fn firecracker_put(call: &FirecrackerApiCall) -> Result<(), CordonError> {
         body
     );
     stream.write_all(request.as_bytes())?;
-    let mut response = String::new();
-    stream.read_to_string(&mut response)?;
+    let response = read_http_response(&mut stream)?;
     let status = response.lines().next().unwrap_or_default();
     if status.contains(" 200 ") || status.contains(" 204 ") {
         Ok(())
@@ -82,6 +99,61 @@ fn firecracker_put(call: &FirecrackerApiCall) -> Result<(), CordonError> {
                 .join(" ")
         )))
     }
+}
+
+/// Reads an HTTP/1.1 response without waiting for the server to close the connection.
+///
+/// Firecracker keeps its API connections alive regardless of the request's `Connection`
+/// header, so reading to EOF would block until the socket timeout. Read the headers, then
+/// consume exactly `Content-Length` bytes when one is present.
+fn read_http_response(stream: &mut UnixStream) -> Result<String, CordonError> {
+    let mut response = Vec::new();
+    let mut chunk = [0u8; 1024];
+    let header_end = loop {
+        if let Some(pos) = find_subslice(&response, b"\r\n\r\n") {
+            break pos + 4;
+        }
+        let read = stream.read(&mut chunk)?;
+        if read == 0 {
+            return Err(CordonError::InvalidInput(
+                "Firecracker API closed without a response".to_owned(),
+            ));
+        }
+        response.extend_from_slice(&chunk[..read]);
+        if response.len() > 64 * 1024 {
+            return Err(CordonError::InvalidInput(
+                "Firecracker API response headers too large".to_owned(),
+            ));
+        }
+    };
+    let content_length = std::str::from_utf8(&response[..header_end])
+        .ok()
+        .and_then(|headers| {
+            headers.lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())
+                    .flatten()
+            })
+        })
+        .unwrap_or(0);
+    let mut remaining = content_length.saturating_sub(response.len() - header_end);
+    while remaining > 0 {
+        let read = stream.read(&mut chunk)?;
+        if read == 0 {
+            break;
+        }
+        let take = read.min(remaining);
+        response.extend_from_slice(&chunk[..take]);
+        remaining -= take;
+    }
+    Ok(String::from_utf8_lossy(&response).into_owned())
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 fn wait_for_path(path: &Path, timeout: Duration) -> Result<(), CordonError> {
