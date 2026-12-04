@@ -97,7 +97,8 @@ impl SandboxForm {
     pub fn update_payload(&self) -> Result<serde_json::Value, String> {
         self.validate()?;
         let mut payload = self.base_payload()?;
-        payload["clear_memory_limit_mb"] = serde_json::Value::Bool(self.memory_limit_mb.trim().is_empty());
+        payload["clear_memory_limit_mb"] =
+            serde_json::Value::Bool(self.memory_limit_mb.trim().is_empty());
         payload["clear_cpu_quota_percent"] =
             serde_json::Value::Bool(self.cpu_quota_percent.trim().is_empty());
         payload["clear_pids_max"] = serde_json::Value::Bool(self.pids_max.trim().is_empty());
@@ -213,7 +214,10 @@ impl SandboxForm {
             if backend != "krun" && self.microvm.kernel_image.trim().is_empty() {
                 return Err("kernel_image is required for this backend".to_owned());
             }
-            if disk != "virtio-fs-live" && disk != "snapshot-restore" && self.microvm.rootfs_image.trim().is_empty() {
+            if disk != "virtio-fs-live"
+                && disk != "snapshot-restore"
+                && self.microvm.rootfs_image.trim().is_empty()
+            {
                 return Err("rootfs_image is required for block disk modes".to_owned());
             }
             if disk == "snapshot-restore" && self.microvm.snapshot.trim().is_empty() {
@@ -245,8 +249,14 @@ impl SandboxForm {
             profile: record.profile.clone(),
             workspace: record.workspace.clone(),
             command: join_command(&record.command),
-            memory_limit_mb: record.memory_limit_mb.map(|v| v.to_string()).unwrap_or_default(),
-            cpu_quota_percent: record.cpu_quota_percent.map(|v| v.to_string()).unwrap_or_default(),
+            memory_limit_mb: record
+                .memory_limit_mb
+                .map(|v| v.to_string())
+                .unwrap_or_default(),
+            cpu_quota_percent: record
+                .cpu_quota_percent
+                .map(|v| v.to_string())
+                .unwrap_or_default(),
             pids_max: record.pids_max.map(|v| v.to_string()).unwrap_or_default(),
             config_content: record.config_content.clone().unwrap_or_default(),
             config_format: record
@@ -257,14 +267,31 @@ impl SandboxForm {
             microvm: MicroVmForm {
                 backend,
                 vcpus: vm.vcpus.map_or_else(|| "2".to_owned(), |v| v.to_string()),
-                memory_mib: vm.memory_mib.map_or_else(|| "1024".to_owned(), |v| v.to_string()),
+                memory_mib: vm
+                    .memory_mib
+                    .map_or_else(|| "1024".to_owned(), |v| v.to_string()),
                 disk_mode,
                 kernel_image: vm.kernel_image.unwrap_or_default(),
                 rootfs_image: vm.rootfs_image.unwrap_or_default(),
                 snapshot: vm.snapshot.unwrap_or_default(),
-                disk_iops: vm.rate_limits.as_ref().and_then(|l| l.disk_iops).map(|v| v.to_string()).unwrap_or_default(),
-                disk_bandwidth_mib_s: vm.rate_limits.as_ref().and_then(|l| l.disk_bandwidth_mib_s).map(|v| v.to_string()).unwrap_or_default(),
-                net_bandwidth_mbit_s: vm.rate_limits.as_ref().and_then(|l| l.net_bandwidth_mbit_s).map(|v| v.to_string()).unwrap_or_default(),
+                disk_iops: vm
+                    .rate_limits
+                    .as_ref()
+                    .and_then(|l| l.disk_iops)
+                    .map(|v| v.to_string())
+                    .unwrap_or_default(),
+                disk_bandwidth_mib_s: vm
+                    .rate_limits
+                    .as_ref()
+                    .and_then(|l| l.disk_bandwidth_mib_s)
+                    .map(|v| v.to_string())
+                    .unwrap_or_default(),
+                net_bandwidth_mbit_s: vm
+                    .rate_limits
+                    .as_ref()
+                    .and_then(|l| l.net_bandwidth_mbit_s)
+                    .map(|v| v.to_string())
+                    .unwrap_or_default(),
             },
         }
     }
@@ -346,7 +373,11 @@ pub fn parse_command_line(input: &str) -> Result<Vec<String>, String> {
 pub fn join_command(args: &[String]) -> String {
     args.iter()
         .map(|arg| {
-            if arg.is_empty() || arg.chars().any(|c| c.is_whitespace() || c == '"' || c == '\\') {
+            if arg.is_empty()
+                || arg
+                    .chars()
+                    .any(|c| c.is_whitespace() || c == '"' || c == '\\')
+            {
                 format!("\"{}\"", arg.replace('\\', "\\\\").replace('"', "\\\""))
             } else {
                 arg.clone()

@@ -1,5 +1,5 @@
-use crate::model::MicroVmSpec;
 use super::*;
+use crate::model::MicroVmSpec;
 use crate::model::SandboxStatus;
 
 fn record() -> SandboxRecord {
@@ -46,7 +46,9 @@ fn from_record_preserves_none_and_full_microvm_fields() {
     assert_eq!(form.microvm.backend, "firecracker");
     assert_eq!(form.microvm.kernel_image, "/boot/vmlinux");
     assert_eq!(form.microvm.disk_iops, "5000");
-    let payload = form.create_payload().unwrap_or_else(|e| panic!("payload: {e}"));
+    let payload = form
+        .create_payload()
+        .unwrap_or_else(|e| panic!("payload: {e}"));
     assert_eq!(payload["memory_limit_mb"], serde_json::Value::Null);
     assert_eq!(payload["microvm"]["backend"], "firecracker");
     assert_eq!(payload["microvm"]["kernel_image"], "/boot/vmlinux");
@@ -59,7 +61,9 @@ fn update_payload_sets_clear_flags_and_removes_microvm() {
     form.memory_limit_mb.clear();
     form.config_content.clear();
     form.microvm_enabled = false;
-    let payload = form.update_payload().unwrap_or_else(|e| panic!("payload: {e}"));
+    let payload = form
+        .update_payload()
+        .unwrap_or_else(|e| panic!("payload: {e}"));
     assert_eq!(payload["clear_memory_limit_mb"], true);
     assert_eq!(payload["clear_cpu_quota_percent"], true);
     assert_eq!(payload["clear_pids_max"], true);
@@ -97,7 +101,11 @@ fn validation_rejects_backend_disk_and_image_mismatches() {
 fn command_parsing_preserves_quotes_and_reports_malformed_input() {
     assert_eq!(
         parse_command_line("/bin/echo 'hello world' \"a\\\"b\"").unwrap_or_default(),
-        vec!["/bin/echo".to_owned(), "hello world".to_owned(), "a\"b".to_owned()]
+        vec![
+            "/bin/echo".to_owned(),
+            "hello world".to_owned(),
+            "a\"b".to_owned()
+        ]
     );
     let joined = join_command(&["/bin/echo".to_owned(), "hello world".to_owned()]);
     assert_eq!(joined, "/bin/echo \"hello world\"");

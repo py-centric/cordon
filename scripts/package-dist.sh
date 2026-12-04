@@ -222,6 +222,18 @@ write_checksums() {
     echo "[cordon-package] Generated SHA256SUMS in ${DIST_DIR}/SHA256SUMS"
 }
 
+install_gui() {
+    local dest_home="${USER_INSTALL_ROOT:-${HOME}}"
+    local user_bin="${dest_home}/.local/bin"
+    local applications="${dest_home}/.local/share/applications"
+    echo "[cordon-package] Building the GPUI workbench..."
+    (cd "${ROOT_DIR}/gpui_client" && cargo build --release --offline --locked)
+    mkdir -p "${user_bin}" "${applications}"
+    install -m 0755 "${ROOT_DIR}/gpui_client/target/release/cordon-gpui-client" "${user_bin}/cordon-gpui-client"
+    install -m 0644 "${ROOT_DIR}/packaging/desktop/cordon-workbench.desktop" "${applications}/cordon-workbench.desktop"
+    echo "[cordon-install] Installed ${user_bin}/cordon-gpui-client and the desktop entry."
+}
+
 install_user() {
     ensure_completions
     local dest_home="${USER_INSTALL_ROOT:-${HOME}}"
@@ -265,13 +277,16 @@ case "${MODE}" in
     install-user)
         install_user
         ;;
+    gui)
+        install_gui
+        ;;
     all)
         build_tarball
         build_deb
         write_checksums
         ;;
     *)
-        echo "Usage: $0 {tarball|deb|completions|install-user|all}" >&2
+        echo "Usage: $0 {tarball|deb|completions|install-user|gui|all}" >&2
         exit 2
         ;;
 esac

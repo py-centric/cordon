@@ -1,5 +1,7 @@
 //! Workbench field, tab, and confirmation types.
 
+use crate::i18n::{Locale, tr};
+
 /// Editable form field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Field {
@@ -43,6 +45,14 @@ pub enum Field {
     VmDiskMib,
     /// Network bandwidth.
     VmNetMbit,
+    /// Simulator profile.
+    SimProfile,
+    /// Simulator URL.
+    SimUrl,
+    /// Simulator method.
+    SimMethod,
+    /// Simulator body.
+    SimBody,
 }
 
 impl Field {
@@ -69,35 +79,39 @@ impl Field {
         Self::VmNetMbit,
     ];
 
-    /// Human label.
-    pub const fn label(self) -> &'static str {
+    /// Translation key for the field label.
+    pub const fn label_key(self) -> &'static str {
         match self {
-            Self::Search => "Search",
-            Self::Name => "Name",
-            Self::Profile => "Profile",
-            Self::Workspace => "Workspace",
-            Self::Command => "Command",
-            Self::Memory => "Memory MiB",
-            Self::Cpu => "CPU quota %",
-            Self::Pids => "PIDs max",
-            Self::Config => "Cordonfile",
-            Self::ConfigFormat => "Config format",
-            Self::VmBackend => "MicroVM backend",
-            Self::VmCpus => "MicroVM vCPUs",
-            Self::VmMemory => "MicroVM MiB",
-            Self::VmDisk => "MicroVM disk mode",
-            Self::VmKernel => "Kernel image",
-            Self::VmRootfs => "Rootfs image",
-            Self::VmSnapshot => "Snapshot",
-            Self::VmDiskIops => "Disk IOPS",
-            Self::VmDiskMib => "Disk MiB/s",
-            Self::VmNetMbit => "Net Mbit/s",
+            Self::Search => "field.search",
+            Self::Name => "field.name",
+            Self::Profile => "field.profile",
+            Self::Workspace => "field.workspace",
+            Self::Command => "field.command",
+            Self::Memory => "field.memory",
+            Self::Cpu => "field.cpu",
+            Self::Pids => "field.pids",
+            Self::Config => "field.config",
+            Self::ConfigFormat => "field.config_format",
+            Self::VmBackend => "field.vm_backend",
+            Self::VmCpus => "field.vm_cpus",
+            Self::VmMemory => "field.vm_memory",
+            Self::VmDisk => "field.vm_disk",
+            Self::VmKernel => "field.vm_kernel",
+            Self::VmRootfs => "field.vm_rootfs",
+            Self::VmSnapshot => "field.vm_snapshot",
+            Self::VmDiskIops => "field.vm_disk_iops",
+            Self::VmDiskMib => "field.vm_disk_mib",
+            Self::VmNetMbit => "field.vm_net_mbit",
+            Self::SimProfile => "field.profile",
+            Self::SimUrl => "field.sim_url",
+            Self::SimMethod => "field.sim_method",
+            Self::SimBody => "field.sim_body",
         }
     }
 
     /// True for the multiline Cordonfile editor.
     pub const fn multiline(self) -> bool {
-        matches!(self, Self::Config)
+        matches!(self, Self::Config | Self::SimBody)
     }
 
     /// True for MicroVM-only fields.
@@ -139,11 +153,17 @@ pub enum PanelTab {
     Metrics,
     /// Reproducible templates.
     Templates,
+    /// Five-gate explainer.
+    Gates,
+    /// L7 policy simulator.
+    Simulator,
+    /// Profile catalog.
+    Profiles,
 }
 
 impl PanelTab {
     /// All tabs.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 12] = [
         Self::Plan,
         Self::Status,
         Self::Logs,
@@ -153,20 +173,65 @@ impl PanelTab {
         Self::Images,
         Self::Metrics,
         Self::Templates,
+        Self::Gates,
+        Self::Simulator,
+        Self::Profiles,
     ];
 
-    /// Tab label.
-    pub const fn label(self) -> &'static str {
+    /// Translation key.
+    pub const fn key(self) -> &'static str {
         match self {
-            Self::Plan => "Plan",
-            Self::Status => "Status",
-            Self::Logs => "Logs",
-            Self::Doctor => "Doctor",
-            Self::Events => "Events",
-            Self::Snapshots => "Snapshots",
-            Self::Images => "Images",
-            Self::Metrics => "Metrics",
-            Self::Templates => "Templates",
+            Self::Plan => "nav.plan",
+            Self::Status => "nav.status",
+            Self::Logs => "nav.logs",
+            Self::Doctor => "nav.doctor",
+            Self::Events => "nav.events",
+            Self::Snapshots => "nav.snapshots",
+            Self::Images => "nav.images",
+            Self::Metrics => "nav.metrics",
+            Self::Templates => "nav.templates",
+            Self::Gates => "nav.gates",
+            Self::Simulator => "nav.simulator",
+            Self::Profiles => "nav.profiles",
+        }
+    }
+}
+
+/// L7 simulator presets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SimulatorPreset {
+    /// Allowed LLM POST.
+    AllowLlm,
+    /// Blocked DoH bypass.
+    BlockDoh,
+    /// Blocked PyPI POST.
+    BlockPyPi,
+    /// Blocked secret leak.
+    BlockSecret,
+}
+
+impl SimulatorPreset {
+    /// Preset label key.
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::AllowLlm => "sim.preset_allow_llm",
+            Self::BlockDoh => "sim.preset_block_doh",
+            Self::BlockPyPi => "sim.preset_block_pypi",
+            Self::BlockSecret => "sim.preset_block_secret",
+        }
+    }
+
+    /// URL, method, and body for the preset.
+    pub const fn values(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::AllowLlm => ("https://api.openai.com/v1/chat/completions", "POST", ""),
+            Self::BlockDoh => ("https://1.1.1.1/dns-query", "GET", ""),
+            Self::BlockPyPi => ("https://pypi.org/legacy/", "POST", ""),
+            Self::BlockSecret => (
+                "https://api.openai.com/v1/chat/completions",
+                "POST",
+                "Authorization: Bearer sk-proj-abcdefghijklmnopqrstuvwxyz",
+            ),
         }
     }
 }
@@ -186,13 +251,12 @@ pub enum ConfirmAction {
 
 impl ConfirmAction {
     /// Confirmation prompt.
-    pub fn prompt(&self) -> String {
+    pub fn prompt(&self, locale: Locale) -> String {
         match self {
-            Self::DeleteSandbox(id) => format!("Delete sandbox '{id}'? This cannot be undone."),
-            Self::DeleteSnapshot(name) => format!("Delete snapshot '{name}'?"),
-            Self::DiscardAndSelect(id) => format!("Discard unsaved changes and select '{id}'?"),
-            Self::DiscardAndNew => "Discard unsaved changes and start a new sandbox?".to_owned(),
+            Self::DeleteSandbox(id) => tr(locale, "confirm.delete_sandbox").replace("{}", id),
+            Self::DeleteSnapshot(name) => tr(locale, "confirm.delete_snapshot").replace("{}", name),
+            Self::DiscardAndSelect(id) => tr(locale, "confirm.discard_select").replace("{}", id),
+            Self::DiscardAndNew => tr(locale, "confirm.discard_new").to_owned(),
         }
     }
 }
-

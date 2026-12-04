@@ -36,7 +36,9 @@ fn job_json() -> String {
 
 fn spawn_mock() -> (String, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap_or_else(|e| panic!("bind: {e}"));
-    let addr = listener.local_addr().unwrap_or_else(|e| panic!("addr: {e}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"));
     let handle = std::thread::spawn(move || {
         for _ in 0..32 {
             let Ok((mut stream, _)) = listener.accept() else {
@@ -70,8 +72,10 @@ fn spawn_mock() -> (String, std::thread::JoinHandle<()>) {
                 || (path.starts_with("/api/v1/sandboxes/") && path.contains("/snapshots"))
             {
                 job_json()
-            } else if path.ends_with("/compile") {
+            } else if path.ends_with("/compile") || path.ends_with("/compile-config") {
                 "{\"profile_name\":\"ai-agent\"}".to_owned()
+            } else if path.ends_with("/evaluate-l7") {
+                "{\"verdict\":\"BLOCK\",\"status_code\":403,\"reason\":\"blocked\",\"matched_rule\":\"doh\",\"url\":\"https://1.1.1.1/dns-query\",\"method\":\"GET\",\"evaluation_latency_us\":12,\"secret_fingerprint\":null}".to_owned()
             } else if path == "/health" {
                 "{\"status\":\"ok\"}".to_owned()
             } else if path == "/health/readiness" {
@@ -79,7 +83,7 @@ fn spawn_mock() -> (String, std::thread::JoinHandle<()>) {
             } else if path == "/api/v1/doctor" {
                 "{\"healthy\":true}".to_owned()
             } else if path == "/api/v1/profiles" {
-                "{\"profiles\":[{\"name\":\"ai-agent\",\"description\":\"agent\"}]}".to_owned()
+                "{\"profiles\":[{\"name\":\"ai-agent\",\"description\":\"agent\",\"filesystem_mode\":\"workspace_rw\",\"network_mode\":\"inspected\",\"protect_git_dir\":true}]}".to_owned()
             } else if path == "/api/v1/templates" {
                 "{\"templates\":[{\"slug\":\"opencode\",\"base_profile\":\"ai-agent\",\"summary\":\"s\",\"default_filename\":\"Cordonfile\"}]}".to_owned()
             } else if path == "/api/v1/snapshots" && first.starts_with("GET") {
@@ -113,7 +117,9 @@ fn client_covers_crud_runtime_monitoring_and_inventory() {
     let (base, handle) = spawn_mock();
     let client = ApiClient::new(base.clone(), Some("token".to_owned()))
         .unwrap_or_else(|e| panic!("client: {e}"));
-    let records = client.list_sandboxes().unwrap_or_else(|e| panic!("list: {e}"));
+    let records = client
+        .list_sandboxes()
+        .unwrap_or_else(|e| panic!("list: {e}"));
     assert_eq!(records.len(), 1);
     let form = SandboxForm::from_record(&records[0]);
     assert_eq!(
@@ -132,12 +138,33 @@ fn client_covers_crud_runtime_monitoring_and_inventory() {
     );
     assert!(client.delete_sandbox("id-1").is_ok());
     assert!(client.compile_sandbox("id-1").is_ok());
+    assert!(
+        client
+            .compile_config(
+                "FROM ai-agent\n",
+                "cordonfile",
+                ".",
+                &["/bin/true".to_owned()]
+            )
+            .is_ok()
+    );
+    let decision = client
+        .evaluate_l7("ai-agent", "https://1.1.1.1/dns-query", "GET", "")
+        .unwrap_or_else(|e| panic!("evaluate: {e}"));
+    assert_eq!(decision.verdict, "BLOCK");
+    assert_eq!(decision.status_code, 403);
     assert_eq!(
-        client.run_sandbox("id-1").unwrap_or_else(|e| panic!("run: {e}")).status,
+        client
+            .run_sandbox("id-1")
+            .unwrap_or_else(|e| panic!("run: {e}"))
+            .status,
         JobStatus::Running
     );
     assert_eq!(
-        client.stop_sandbox("id-1").unwrap_or_else(|e| panic!("stop: {e}")).status,
+        client
+            .stop_sandbox("id-1")
+            .unwrap_or_else(|e| panic!("stop: {e}"))
+            .status,
         JobStatus::Running
     );
     assert!(client.sandbox_job("id-1").unwrap_or_default().is_some());

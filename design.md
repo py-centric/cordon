@@ -1,6 +1,7 @@
 # PyCentric Design System (`design.md` / `PYC-DESIGN-SYS-01`)
 
 **Applies To**:
+- `gpui_client/` (Native desktop operations console)
 - `flutter_client/` (Mobile, Tablet, Desktop, Web Companion UI)
 - `src/tui/` (`ratatui` + `crossterm` Terminal Dashboard)
 - `src/dashboard/` (Embedded Web Control Plane Dashboard)
@@ -9,6 +10,8 @@
 
 - Source of truth: `tokens/design-tokens.json` (W3C Design Tokens format).
 - Generated Flutter tokens: `flutter_client/lib/src/app_tokens.g.dart`.
+- GPUI theme palettes: `gpui_client/src/theme.rs` (light, dark, and high-contrast parity).
+- GPUI locale table: `gpui_client/src/i18n.rs` (`en`, `af`, `zu`).
 - **No Raw Color Literals**: Feature widgets and `theme.dart` must bind to `CordonDesignTokens` / `Theme.of(context).colorScheme` rather than ad-hoc `Colors.*` or `Color(0x...)` literals.
 
 ## 2. Tri-Theme Parity & Contrast (`GL-06`)

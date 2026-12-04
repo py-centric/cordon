@@ -1,34 +1,46 @@
 //! Sandbox list and configuration form views.
 
-use gpui::{AnyElement, colors::Colors, Context, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, Role, Window, div, prelude::*, px};
 
 use crate::model::SandboxRecord;
 
-use super::components::{chip, section, status_dot};
+use super::components::{button, chip, section, status_dot};
 use super::{CordonApp, Field, TextEditor};
 
 pub(super) fn sandbox_list(
     app: &mut CordonApp,
     records: &[SandboxRecord],
-    colors: &Colors,
+    colors: &crate::theme::Palette,
     cx: &mut Context<CordonApp>,
 ) -> impl IntoElement {
     let search_active = app.active_field == Field::Search;
     let search_text = if search_active {
         app.search.display_text()
     } else if app.search.text().is_empty() {
-        "Filter by name, profile, or id".to_owned()
+        app.t("list.search").to_owned()
     } else {
         app.search.text().to_owned()
     };
     let rows = records.iter().enumerate().map(|(index, record)| {
         let selected = app.selected_id.as_deref() == Some(record.id.as_str());
         let id = record.id.clone();
+        let aria = format!(
+            "{} {} {}",
+            record.name,
+            record.status.label(),
+            record.profile
+        );
         div()
             .id(("sandbox", index))
+            .role(Role::Button)
+            .aria_label(aria)
             .p_2()
             .rounded_md()
-            .bg(if selected { colors.selected } else { colors.container })
+            .bg(if selected {
+                colors.selected
+            } else {
+                colors.container
+            })
             .cursor_pointer()
             .flex()
             .flex_col()
@@ -38,9 +50,14 @@ pub(super) fn sandbox_list(
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(status_dot(record.status.label() == "running"))
+                    .child(status_dot(record.status.label() == "running", colors))
                     .child(div().text_sm().child(record.name.clone()))
-                    .child(div().text_xs().text_color(colors.disabled).child(record.status.label())),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(colors.disabled)
+                            .child(record.status.label()),
+                    ),
             )
             .child(
                 div()
@@ -49,7 +66,7 @@ pub(super) fn sandbox_list(
                     .child(format!("{}  {}", record.profile, record.id)),
             )
             .when_some(record.last_error.clone(), |this, error| {
-                this.child(div().text_xs().text_color(rgb(0xf85149)).child(error))
+                this.child(div().text_xs().text_color(colors.danger).child(error))
             })
             .on_click(cx.listener(move |app, _, _, cx| {
                 app.request_select(id.clone(), cx);
@@ -64,14 +81,20 @@ pub(super) fn sandbox_list(
         .flex_col()
         .gap_2()
         .overflow_y_scroll()
-        .child(div().text_lg().child("Sandboxes"))
+        .child(div().text_lg().child(app.t("list.title")))
         .child(
             div()
                 .id("sandbox-search")
                 .p_2()
                 .rounded_md()
-                .bg(if search_active { colors.selected } else { colors.container })
+                .bg(if search_active {
+                    colors.selected
+                } else {
+                    colors.container
+                })
                 .text_sm()
+                .role(Role::Button)
+                .aria_label(app.t("list.search"))
                 .cursor_pointer()
                 .child(search_text)
                 .on_click(cx.listener(|app, _, window, cx| {
@@ -83,7 +106,7 @@ pub(super) fn sandbox_list(
 
 pub(super) fn form(
     app: &mut CordonApp,
-    colors: &Colors,
+    colors: &crate::theme::Palette,
     window: &mut Window,
     cx: &mut Context<CordonApp>,
 ) -> impl IntoElement {
@@ -95,9 +118,9 @@ pub(super) fn form(
         .flex_col()
         .gap_2()
         .overflow_y_scroll()
-        .child(div().text_lg().child("Configuration"))
+        .child(div().text_lg().child(app.t("form.title")))
         .child(section(
-            "General",
+            app.t("form.general"),
             colors,
             vec![
                 field_row(app, Field::Name, colors, window, cx, true),
@@ -118,7 +141,7 @@ pub(super) fn form(
             ],
         ))
         .child(section(
-            "Resource quotas",
+            app.t("form.quotas"),
             colors,
             vec![
                 field_row_with_clear(app, Field::Memory, colors, window, cx),
@@ -127,12 +150,29 @@ pub(super) fn form(
             ],
         ))
         .child(section(
-            "Cordonfile",
+            app.t("form.cordonfile"),
             colors,
             vec![
                 field_row(app, Field::ConfigFormat, colors, window, cx, true),
                 select_chips(app, Field::ConfigFormat, colors, cx),
                 field_row_with_clear(app, Field::Config, colors, window, cx),
+                div()
+                    .flex()
+                    .justify_end()
+                    .child(
+                        button(
+                            "preview-config",
+                            app.t("config.preview"),
+                            true,
+                            true,
+                            colors,
+                        )
+                        .on_click(cx.listener(|app, _, _, cx| {
+                            app.preview_config(cx);
+                            cx.notify();
+                        })),
+                    )
+                    .into_any_element(),
             ],
         ))
         .child(
@@ -148,12 +188,22 @@ pub(super) fn form(
                         .flex()
                         .justify_between()
                         .items_center()
-                        .child(div().text_sm().text_color(colors.disabled).child("MicroVM"))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(colors.disabled)
+                                .child(app.t("form.microvm")),
+                        )
                         .child(
                             chip(
                                 "microvm-toggle",
-                                if microvm { "Disable MicroVM" } else { "Enable MicroVM" },
+                                if microvm {
+                                    app.t("form.disable_microvm")
+                                } else {
+                                    app.t("form.enable_microvm")
+                                },
                                 microvm,
+                                colors,
                             )
                             .on_click(cx.listener(|app, _, _, cx| {
                                 app.toggle_microvm(!app.form.microvm_enabled);
@@ -181,16 +231,20 @@ pub(super) fn form(
 fn field_row_with_clear(
     app: &mut CordonApp,
     field: Field,
-    colors: &Colors,
+    colors: &crate::theme::Palette,
     window: &mut Window,
     cx: &mut Context<CordonApp>,
 ) -> AnyElement {
-    let clear = chip(("clear", field as usize), "Clear", false).on_click(cx.listener(
-        move |app, _, _, cx| {
-            app.set_text(field, "");
-            cx.notify();
-        },
-    ));
+    let clear = chip(
+        ("clear", field as usize),
+        app.t("form.clear"),
+        false,
+        colors,
+    )
+    .on_click(cx.listener(move |app, _, _, cx| {
+        app.set_text(field, "");
+        cx.notify();
+    }));
     div()
         .flex()
         .flex_col()
@@ -203,7 +257,7 @@ fn field_row_with_clear(
 fn field_row(
     app: &mut CordonApp,
     field: Field,
-    colors: &Colors,
+    colors: &crate::theme::Palette,
     _window: &mut Window,
     cx: &mut Context<CordonApp>,
     enabled: bool,
@@ -217,22 +271,33 @@ fn field_row(
     } else {
         app.text(field)
     };
-    let value = if text.is_empty() { "(empty)".to_owned() } else { text };
+    let value = if text.is_empty() {
+        app.t("form.empty").to_owned()
+    } else {
+        text
+    };
+    let aria = format!("{}: {}", app.t(field.label_key()), value);
     div()
         .id(("field", field as usize))
+        .role(Role::Button)
+        .aria_label(aria)
         .flex()
         .flex_col()
         .gap_1()
         .p_2()
         .rounded_md()
-        .bg(if active { colors.selected } else { colors.background })
+        .bg(if active {
+            colors.selected
+        } else {
+            colors.background
+        })
         .opacity(if enabled { 1.0 } else { 0.45 })
         .cursor_pointer()
         .child(
             div()
                 .text_xs()
                 .text_color(colors.disabled)
-                .child(field.label()),
+                .child(app.t(field.label_key())),
         )
         .child(
             div()
@@ -254,7 +319,7 @@ fn field_row(
 fn select_chips(
     app: &mut CordonApp,
     field: Field,
-    _colors: &Colors,
+    colors: &crate::theme::Palette,
     cx: &mut Context<CordonApp>,
 ) -> AnyElement {
     let options = app.select_options(field);
@@ -268,6 +333,7 @@ fn select_chips(
             ("option", field as usize * 100 + index),
             option,
             active,
+            colors,
         )
         .on_click(cx.listener(move |app, _, _, cx| {
             app.set_select(field, value.clone());

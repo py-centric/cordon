@@ -2,124 +2,14 @@
 
 use reqwest::blocking::Client;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::form::SandboxForm;
 use crate::model::SandboxRecord;
 
-/// Sandbox job lifecycle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum JobStatus {
-    /// Job is running.
-    Running,
-    /// Job exited successfully.
-    Exited,
-    /// Job failed.
-    Failed,
-    /// Job was stopped.
-    Stopped,
-}
-
-impl JobStatus {
-    /// Stable label.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Running => "running",
-            Self::Exited => "exited",
-            Self::Failed => "failed",
-            Self::Stopped => "stopped",
-        }
-    }
-}
-
-/// Sandbox job view.
-#[derive(Debug, Clone, Deserialize)]
-pub struct Job {
-    /// Job id.
-    pub job_id: String,
-    /// Sandbox id.
-    pub sandbox_id: String,
-    /// Status.
-    pub status: JobStatus,
-    /// PID.
-    pub pid: Option<u32>,
-    /// Exit code.
-    pub exit_code: Option<i32>,
-    /// Started timestamp.
-    pub started_at: String,
-    /// Ended timestamp.
-    pub ended_at: Option<String>,
-    /// Command line.
-    #[serde(default)]
-    pub command: Vec<String>,
-}
-
-/// Named snapshot.
-#[derive(Debug, Clone, Deserialize)]
-pub struct SnapshotInfo {
-    /// Snapshot name.
-    pub name: String,
-    /// Directory.
-    pub directory: String,
-    /// vm.snap size.
-    pub vm_state_bytes: u64,
-    /// vm.mem size.
-    pub memory_bytes: u64,
-    /// Modified timestamp.
-    pub modified_at: Option<String>,
-}
-
-/// Kernel or rootfs image.
-#[derive(Debug, Clone, Deserialize)]
-pub struct ImageInfo {
-    /// `kernel` or `rootfs`.
-    pub kind: String,
-    /// Path.
-    pub path: String,
-    /// File name.
-    pub name: String,
-    /// Size.
-    pub size_bytes: u64,
-}
-
-/// Workload profile summary.
-#[derive(Debug, Clone, Deserialize)]
-pub struct Profile {
-    /// Profile slug.
-    pub name: String,
-    /// Description.
-    #[serde(default)]
-    pub description: String,
-}
-
-/// Reproducible template summary.
-#[derive(Debug, Clone, Deserialize)]
-pub struct Template {
-    /// Template slug.
-    pub slug: String,
-    /// Base profile.
-    pub base_profile: String,
-    /// Summary.
-    pub summary: String,
-    /// Recommended filename.
-    pub default_filename: String,
-}
-
-/// Parsed control-plane metrics.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Metrics {
-    /// Registered profiles.
-    pub profiles_total: u64,
-    /// Buffered audit events.
-    pub audit_events_buffered: u64,
-    /// Blocked audit events.
-    pub audit_events_blocked: u64,
-    /// Active jobs.
-    pub jobs_running: u64,
-}
+pub use crate::api_types::{
+    ImageInfo, Job, JobStatus, Metrics, PolicyDecision, Profile, SnapshotInfo, Template,
+};
 
 /// Control-plane API client.
 #[derive(Debug, Clone)]
@@ -164,7 +54,12 @@ impl ApiClient {
         serde_json::from_str(&text).map_err(|e| format!("parse response: {e}"))
     }
 
-    fn request_text(&self, method: &str, path: &str, body: Option<Value>) -> Result<String, String> {
+    fn request_text(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<String, String> {
         let url = format!("{}{path}", self.base);
         let request = self.client.request(
             reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| format!("method: {e}"))?,
@@ -247,7 +142,10 @@ impl ApiClient {
             &format!("/api/v1/sandboxes/{id}/logs?limit={limit}"),
             None,
         )?;
-        let lines = value.get("lines").cloned().unwrap_or(Value::Array(Vec::new()));
+        let lines = value
+            .get("lines")
+            .cloned()
+            .unwrap_or(Value::Array(Vec::new()));
         serde_json::from_value(lines).map_err(|e| format!("decode logs: {e}"))
     }
 
@@ -279,21 +177,30 @@ impl ApiClient {
     /// Returns recent audit events.
     pub fn events(&self) -> Result<Vec<Value>, String> {
         let value = self.request("GET", "/api/v1/events?limit=100", None)?;
-        let events = value.get("events").cloned().unwrap_or(Value::Array(Vec::new()));
+        let events = value
+            .get("events")
+            .cloned()
+            .unwrap_or(Value::Array(Vec::new()));
         serde_json::from_value(events).map_err(|e| format!("decode events: {e}"))
     }
 
     /// Returns profiles.
     pub fn profiles(&self) -> Result<Vec<Profile>, String> {
         let value = self.request("GET", "/api/v1/profiles", None)?;
-        let profiles = value.get("profiles").cloned().unwrap_or(Value::Array(Vec::new()));
+        let profiles = value
+            .get("profiles")
+            .cloned()
+            .unwrap_or(Value::Array(Vec::new()));
         serde_json::from_value(profiles).map_err(|e| format!("decode profiles: {e}"))
     }
 
     /// Returns templates.
     pub fn templates(&self) -> Result<Vec<Template>, String> {
         let value = self.request("GET", "/api/v1/templates", None)?;
-        let templates = value.get("templates").cloned().unwrap_or(Value::Array(Vec::new()));
+        let templates = value
+            .get("templates")
+            .cloned()
+            .unwrap_or(Value::Array(Vec::new()));
         serde_json::from_value(templates).map_err(|e| format!("decode templates: {e}"))
     }
 
@@ -319,10 +226,52 @@ impl ApiClient {
         Ok(metrics)
     }
 
+    /// Evaluates an L7 flow.
+    pub fn evaluate_l7(
+        &self,
+        profile: &str,
+        url: &str,
+        method: &str,
+        body: &str,
+    ) -> Result<PolicyDecision, String> {
+        let mut payload = serde_json::json!({
+            "profile": profile,
+            "url": url,
+            "method": method,
+        });
+        if !body.trim().is_empty() {
+            payload["body"] = Value::String(body.to_owned());
+        }
+        let value = self.request("POST", "/api/v1/evaluate-l7", Some(payload))?;
+        serde_json::from_value(value).map_err(|e| format!("decode policy decision: {e}"))
+    }
+
+    /// Compiles arbitrary Cordonfile, TOML, or JSON content.
+    pub fn compile_config(
+        &self,
+        content: &str,
+        format: &str,
+        workspace: &str,
+        command: &[String],
+    ) -> Result<Value, String> {
+        let mut payload = serde_json::json!({
+            "config_content": content,
+            "format": format,
+            "command_override": command,
+        });
+        if !workspace.trim().is_empty() {
+            payload["workspace_override"] = Value::String(workspace.trim().to_owned());
+        }
+        self.request("POST", "/api/v1/compile-config", Some(payload))
+    }
+
     /// Lists snapshots.
     pub fn snapshots(&self) -> Result<Vec<SnapshotInfo>, String> {
         let value = self.request("GET", "/api/v1/snapshots", None)?;
-        let snapshots = value.get("snapshots").cloned().unwrap_or(Value::Array(Vec::new()));
+        let snapshots = value
+            .get("snapshots")
+            .cloned()
+            .unwrap_or(Value::Array(Vec::new()));
         serde_json::from_value(snapshots).map_err(|e| format!("decode snapshots: {e}"))
     }
 
@@ -345,7 +294,10 @@ impl ApiClient {
     /// Lists kernel and rootfs images.
     pub fn images(&self) -> Result<Vec<ImageInfo>, String> {
         let value = self.request("GET", "/api/v1/images", None)?;
-        let images = value.get("images").cloned().unwrap_or(Value::Array(Vec::new()));
+        let images = value
+            .get("images")
+            .cloned()
+            .unwrap_or(Value::Array(Vec::new()));
         serde_json::from_value(images).map_err(|e| format!("decode images: {e}"))
     }
 }

@@ -9,6 +9,9 @@ Native desktop client for the Cordon control plane, built with `gpui-ce`.
 - Explicit clear controls for quotas, Cordonfile content, and the MicroVM block, so updates never silently keep stale state.
 - Reusable text editor with cursor movement, selection, copy/paste, cut, undo, Home/End, and multiline Cordonfile editing.
 - Profile, backend, disk-mode, config-format, image, and snapshot pickers.
+- Five-gate explainer, L7 policy simulator with presets, and arbitrary Cordonfile launch-plan preview.
+- Light, dark, and high-contrast themes plus `en`, `af`, and `zu` locale switching.
+- Accessibility roles and labels on buttons, tabs, fields, and sandbox rows.
 - 5 second polling for health, readiness, metrics, jobs, events, snapshots, and images.
 - Parsed Doctor checks, audit event rows, job status, log tail, and plan gates.
 - Named Firecracker snapshot creation, restore configuration, and deletion.
@@ -23,9 +26,13 @@ cordon serve --host 127.0.0.1 --port 8095
 
 # Terminal 2: launch the workbench
 CORDON_API_URL=http://127.0.0.1:8095 cargo run --offline
+
+# Or build and install the desktop binary and launcher
+task gui:build
+bash scripts/package-dist.sh gui
 ```
 
-The client stores nothing locally. Sandbox definitions, jobs, and snapshots live in the control plane. Live MicroVM launch requires the host KVM, VMM, kernel, rootfs, and snapshot prerequisites described in the main README.
+The client stores nothing locally. Sandbox definitions, jobs, and snapshots live in the control plane. Flutter remains the mobile, tablet, and web companion client; GPUI is the desktop operations console. Live MicroVM launch requires the host KVM, VMM, kernel, rootfs, and snapshot prerequisites described in the main README.
 
 Snapshot creation writes to `/var/lib/cordon/snapshots`, so the control plane must have write access to that directory. A snapshot job boots the guest, pauses Firecracker, and writes `vm.snap` and `vm.mem`.
 

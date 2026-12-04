@@ -5,9 +5,7 @@ use std::time::{Duration, Instant};
 use gpui::Context;
 use serde_json::Value;
 
-use crate::api::{
-    ApiClient, ImageInfo, Metrics, Profile, SnapshotInfo, Template,
-};
+use crate::api::{ApiClient, ImageInfo, Metrics, Profile, SnapshotInfo, Template};
 use crate::model::SandboxRecord;
 
 use super::CordonApp;
@@ -122,7 +120,7 @@ impl CordonApp {
         self.last_refresh = Instant::now();
         if errors.is_empty() {
             if user {
-                self.status = "Control plane refreshed.".to_owned();
+                self.status = self.t("status.refreshed").to_owned();
             }
             self.error = None;
         } else {
@@ -170,7 +168,10 @@ impl CordonApp {
         self.error = None;
         let api = self.api.clone();
         cx.spawn(async move |weak, cx| {
-            let result = cx.background_executor().spawn(async move { action(api) }).await;
+            let result = cx
+                .background_executor()
+                .spawn(async move { action(api) })
+                .await;
             let _ = weak.update(cx, |app, cx| {
                 app.busy = false;
                 match result {
@@ -182,5 +183,4 @@ impl CordonApp {
         })
         .detach();
     }
-
 }
