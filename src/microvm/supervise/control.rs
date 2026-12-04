@@ -26,19 +26,61 @@ pub fn connect(backend: IsolationBackend) -> Result<UnixStream, CordonError> {
         }
     };
     wait_for_path(Path::new(socket), Duration::from_secs(30))?;
-    let mut stream = UnixStream::connect(socket).map_err(|e| {
+    if backend == IsolationBackend::Firecracker {
+        return connect_hybrid_vsock(socket);
+    }
+    let stream = UnixStream::connect(socket).map_err(|e| {
         CordonError::InvalidInput(format!("connect guest control socket '{socket}': {e}"))
     })?;
     stream
         .set_read_timeout(Some(Duration::from_secs(30)))
         .map_err(|e| CordonError::InvalidInput(format!("control timeout: {e}")))?;
-    if backend == IsolationBackend::Firecracker {
-        stream
-            .write_all(format!("CONNECT {GUEST_CONTROL_VSOCK_PORT}\n").as_bytes())
-            .map_err(|e| CordonError::InvalidInput(format!("vsock CONNECT: {e}")))?;
-        read_line(&mut stream)?;
-    }
     Ok(stream)
+}
+
+/// Retries the Firecracker hybrid-vsock handshake until the guest listens.
+///
+/// The VMM creates its vsock proxy as soon as the device is configured, but the proxy
+/// closes host connections (or reports `KO`) until `cordon-guest-init` is listening on the
+/// port. A booting guest takes hundreds of milliseconds to get there, so the handshake has
+/// to be retried rather than attempted once.
+fn connect_hybrid_vsock(socket: &str) -> Result<UnixStream, CordonError> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut last;
+    loop {
+        match UnixStream::connect(socket) {
+            Ok(mut stream) => {
+                let attempt = stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .map_err(|e| CordonError::InvalidInput(format!("control timeout: {e}")))
+                    .and_then(|()| {
+                        stream.write_all(
+                            format!("CONNECT {GUEST_CONTROL_VSOCK_PORT}\n").as_bytes(),
+                        )?;
+                        read_line(&mut stream)
+                    });
+                match attempt {
+                    Ok(line) if line.starts_with("OK ") => {
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(30)))
+                            .map_err(|e| {
+                                CordonError::InvalidInput(format!("control timeout: {e}"))
+                            })?;
+                        return Ok(stream);
+                    }
+                    Ok(line) => last = format!("proxy replied '{line}'"),
+                    Err(err) => last = err.to_string(),
+                }
+            }
+            Err(err) => last = err.to_string(),
+        }
+        if Instant::now() >= deadline {
+            return Err(CordonError::InvalidInput(format!(
+                "guest control channel '{socket}' never became ready: {last}"
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 fn read_line(stream: &mut UnixStream) -> Result<String, CordonError> {

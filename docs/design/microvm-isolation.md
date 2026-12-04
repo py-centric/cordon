@@ -148,10 +148,11 @@ All new errors return stable, path-free `detail` strings, consistent with `stabl
 
 This is a dedicated binary target (`cordon-guest-init`): Rust, `#![forbid(unsafe_code)]`, no network listeners, packaged at `/usr/lib/cordon/cordon-guest-init`. It runs as PID 1 and does the following:
 
-1. Mounts `proc`, `sys`, `dev`, and a tmpfs on `/run` and `/tmp`.
+1. Mounts `proc`, `sys`, `devtmpfs` (reusing the kernel's mount when present), and tmpfs on `/run` and `/tmp`.
 2. Sets up the root:
-   - `virtio-fs-live`: the virtiofs root is the bwrap view, so the host's masks, `.git` RO binds and CA overlays are already in place.
-   - Block modes: an overlayfs with the erofs/ext4 base as lower and a tmpfs (`ephemeral-tmpfs`) or the reflinked disk (`btrfs-cow-overlay`) as upper. The workspace image is mounted read-only at its canonical path.
+   - `virtio-fs-live`: the virtiofs root is the bwrap view, so the host's masks, `.git` RO binds and CA overlays are already in place. The host binds the binary at `/tmp/cordon-vm/cordon-guest-init` on the bwrap `/tmp` tmpfs and points the kernel `init=` there; block images instead carry it at `/usr/lib/cordon/cordon-guest-init`.
+   - `ephemeral-tmpfs`: an overlayfs with the read-only ext4 base as lower and a tmpfs upper. The workspace ext4 image is mounted read-only at its canonical path.
+   - `btrfs-cow-overlay`: the run-scoped writable ext4 clone is the root. The workspace ext4 image is mounted read-only at its canonical path.
 3. Signals `ready` and waits for one **ExecEnvelope** on the control channel.
 4. Configures `eth0` and `/etc/resolv.conf` from the envelope, writes the envelope's entropy to `/dev/urandom`, applies `env`, `cwd` and `uid/gid`, then `exec`s the command with **stdio bound to the guest console**, so TUIs such as `opencode` work over the VMM's stdio.
 5. Reports `exit` with the status code. The guest then powers off (`reboot=t panic=-1`).
@@ -184,13 +185,13 @@ virtiofsd --socket-path=/tmp/cordon-vm/fs.sock --shared-dir=/ --sandbox=none --c
 qemu-system-x86_64 -M microvm,x-option-roms=off,pit=off,pic=off,isa-serial=on,rtc=off
   -enable-kvm -cpu host -smp <vcpus> -m <mib> -nodefaults -no-user-config -nographic -no-reboot
   -object memory-backend-memfd,id=mem,size=<mib>M,share=on -numa node,memdev=mem
-  -kernel <kernel> -append "console=ttyS0 quiet reboot=t panic=-1 rootfstype=virtiofs root=cordonroot init=/cordon-guest-init"
+  -kernel <kernel> -append "console=ttyS0 quiet reboot=t panic=-1 rootfstype=virtiofs root=cordonroot init=/tmp/cordon-vm/cordon-guest-init"
   -chardev socket,id=fs0,path=/tmp/cordon-vm/fs.sock -device vhost-user-fs-device,chardev=fs0,tag=cordonroot
   -netdev tap,id=n0,ifname=tcvm<N>,script=no,downscript=no -device virtio-net-device,netdev=n0   # omitted when fail-closed
   -device virtio-serial-device -chardev socket,id=ctl,path=/tmp/cordon-vm/ctl.sock,server=on,wait=off
   -device virtserialport,chardev=ctl,name=org.cordon.ctl -serial stdio
 ```
-virtiofsd uses `--sandbox=none` because bwrap already provides the namespaces and nested userns may be blocked. It exports `/` **as seen inside bwrap**, so the guest gets the same filesystem policy as a native run. A guest-root write to `.git/hooks` fails with `EROFS` (TV-VM-01). `cordon-guest-init` itself comes from a read-only bind of the installed binary.
+virtiofsd uses `--sandbox=none` because bwrap already provides the namespaces and nested userns may be blocked. It exports `/` **as seen inside bwrap**, so the guest gets the same filesystem policy as a native run. A guest-root write to `.git/hooks` fails with `EROFS` (TV-VM-01). `cordon-guest-init` itself comes from a read-only bind of the installed binary into the sandbox `/tmp` tmpfs.
 
 **Firecracker:** the supervisor runs `firecracker --api-sock /tmp/cordon-vm/api.sock --level Warning`, then calls `PUT /machine-config`, `/boot-source`, `/drives/rootfs` (RO base), `/drives/overlay` (when `btrfs-cow-overlay`), `/drives/workspace` (RO packed image), `/network-interfaces/eth0` (`host_dev_name: tcvm<N>`, omitted when fail-closed), `/vsock` (`uds_path`), `/entropy`, and finally `PUT /actions {"action_type":"InstanceStart"}`. Rate limits map to token buckets with explicit units:
 

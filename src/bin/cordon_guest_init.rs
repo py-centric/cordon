@@ -3,6 +3,9 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "cordon_guest_init/guest_root.rs"]
+mod guest_root;
+
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -14,12 +17,13 @@ use std::process::Command;
 use base64::Engine as _;
 use nix::mount::{MsFlags, mount};
 use nix::sys::reboot::{RebootMode, reboot};
-use nix::sys::socket::{AddressFamily, SockFlag, SockType, VsockAddr, connect, socket};
+use nix::sys::socket::{
+    AddressFamily, Backlog, SockFlag, SockType, VsockAddr, accept, bind, listen, socket,
+};
 use serde::Deserialize;
 
 const VERSION: u32 = 1;
 const MAX_FRAME: usize = 1024 * 1024;
-const VSOCK_HOST_CID: u32 = 2;
 const VSOCK_PORT: u32 = 1024;
 
 #[derive(Debug, Deserialize)]
@@ -58,6 +62,13 @@ fn main() {
 
 fn run() -> Result<(), String> {
     mount_guest_filesystems()?;
+    let disk_mode = kernel_arg("cordon.disk_mode").unwrap_or_else(|| "virtio-fs-live".to_owned());
+    guest_root::prepare(&disk_mode)?;
+    if guest_root::is_block(&disk_mode) {
+        // The block-root switch mounts a new root, so /proc, /sys, /run, and /tmp need
+        // fresh mounts there. /dev was carried over and is reused.
+        mount_guest_filesystems()?;
+    }
     let control = kernel_arg("cordon.ctl").unwrap_or_else(|| "virtio-serial".to_owned());
     let mut channel = open_control_channel(&control)?;
     send_event(&mut channel, "ready", None, None)?;
@@ -80,46 +91,69 @@ fn run() -> Result<(), String> {
             .write_all(&bytes)
             .map_err(|e| format!("seed entropy: {e}"))?;
     }
+    if guest_root::is_block(&disk_mode) {
+        guest_root::mount_workspace(&envelope.cwd)?;
+    }
     configure_network(envelope.net.as_ref())?;
     let code = run_workload(&envelope)?;
     send_event(&mut channel, "exit", Some(code), None)?;
+    // Give the vsock transport a moment to deliver the final frame before powering off;
+    // Firecracker otherwise may drop the last buffer when the guest resets.
+    std::thread::sleep(std::time::Duration::from_millis(250));
     let _ = reboot(RebootMode::RB_POWER_OFF);
     Ok(())
 }
 
 fn mount_guest_filesystems() -> Result<(), String> {
+    use nix::sys::statfs::{PROC_SUPER_MAGIC, SYSFS_MAGIC, TMPFS_MAGIC, statfs};
+
     for dir in ["/proc", "/sys", "/dev", "/run", "/tmp", "/etc"] {
         fs::create_dir_all(dir).map_err(|e| format!("mkdir {dir}: {e}"))?;
     }
+    let mounted_as =
+        |path: &str, magic| statfs(path).is_ok_and(|stats| stats.filesystem_type() == magic);
     let flags = MsFlags::MS_NOSUID | MsFlags::MS_NOEXEC | MsFlags::MS_NODEV;
-    mount(Some("proc"), "/proc", Some("proc"), flags, None::<&str>)
-        .map_err(|e| format!("mount /proc: {e}"))?;
-    mount(Some("sysfs"), "/sys", Some("sysfs"), flags, None::<&str>)
-        .map_err(|e| format!("mount /sys: {e}"))?;
-    mount(
-        Some("devtmpfs"),
-        "/dev",
-        Some("devtmpfs"),
-        flags,
-        None::<&str>,
-    )
-    .map_err(|e| format!("mount /dev: {e}"))?;
-    mount(
-        Some("tmpfs"),
-        "/run",
-        Some("tmpfs"),
-        flags,
-        Some("mode=0755"),
-    )
-    .map_err(|e| format!("mount /run: {e}"))?;
-    mount(
-        Some("tmpfs"),
-        "/tmp",
-        Some("tmpfs"),
-        flags,
-        Some("mode=1777"),
-    )
-    .map_err(|e| format!("mount /tmp: {e}"))?;
+    if !mounted_as("/proc", PROC_SUPER_MAGIC) {
+        mount(Some("proc"), "/proc", Some("proc"), flags, None::<&str>)
+            .map_err(|e| format!("mount /proc: {e}"))?;
+    }
+    if !mounted_as("/sys", SYSFS_MAGIC) {
+        mount(Some("sysfs"), "/sys", Some("sysfs"), flags, None::<&str>)
+            .map_err(|e| format!("mount /sys: {e}"))?;
+    }
+    // Kernels built with CONFIG_DEVTMPFS_MOUNT already mount devtmpfs before init runs,
+    // and only one devtmpfs instance may exist. Reuse it, but never inherit MS_NODEV:
+    // the guest must be able to open /dev/vda, /dev/vdb, and /dev/vsock.
+    if !mounted_as("/dev", TMPFS_MAGIC) {
+        mount(
+            Some("devtmpfs"),
+            "/dev",
+            Some("devtmpfs"),
+            MsFlags::MS_NOSUID,
+            None::<&str>,
+        )
+        .map_err(|e| format!("mount /dev: {e}"))?;
+    }
+    if !mounted_as("/run", TMPFS_MAGIC) {
+        mount(
+            Some("tmpfs"),
+            "/run",
+            Some("tmpfs"),
+            flags,
+            Some("mode=0755"),
+        )
+        .map_err(|e| format!("mount /run: {e}"))?;
+    }
+    if !mounted_as("/tmp", TMPFS_MAGIC) {
+        mount(
+            Some("tmpfs"),
+            "/tmp",
+            Some("tmpfs"),
+            flags,
+            Some("mode=1777"),
+        )
+        .map_err(|e| format!("mount /tmp: {e}"))?;
+    }
     Ok(())
 }
 
@@ -132,6 +166,8 @@ fn kernel_arg(name: &str) -> Option<String> {
 
 fn open_control_channel(kind: &str) -> Result<File, String> {
     if kind == "vsock" {
+        // Firecracker's hybrid vsock is host-initiated: the host connects to the Unix
+        // socket and issues `CONNECT <port>`, which pairs with the guest listener.
         let fd: OwnedFd = socket(
             AddressFamily::Vsock,
             SockType::Stream,
@@ -139,9 +175,12 @@ fn open_control_channel(kind: &str) -> Result<File, String> {
             None,
         )
         .map_err(|e| format!("vsock socket: {e}"))?;
-        let addr = VsockAddr::new(VSOCK_HOST_CID, VSOCK_PORT);
-        connect(fd.as_raw_fd(), &addr).map_err(|e| format!("vsock connect: {e}"))?;
-        return Ok(File::from(fd));
+        let addr = VsockAddr::new(u32::MAX, VSOCK_PORT);
+        bind(fd.as_raw_fd(), &addr).map_err(|e| format!("vsock bind: {e}"))?;
+        let backlog = Backlog::new(1).map_err(|e| format!("vsock backlog: {e}"))?;
+        listen(&fd, backlog).map_err(|e| format!("vsock listen: {e}"))?;
+        let accepted = accept(&fd).map_err(|e| format!("vsock accept: {e}"))?;
+        return Ok(File::from(accepted));
     }
     for path in ["/dev/virtio-ports/org.cordon.ctl", "/dev/vport0p1"] {
         if Path::new(path).exists() {

@@ -59,7 +59,7 @@ pub fn attach_microvm_plan(
         run_id: run_id.to_owned(),
         tty: true,
     };
-    let vm_plan = compile_microvm_plan(spec, &ctx)?;
+    let mut vm_plan = compile_microvm_plan(spec, &ctx)?;
 
     // Gate 3 additions, inserted before the tail so they win over earlier mounts.
     let mut extra: Vec<String> = Vec::new();
@@ -67,6 +67,8 @@ pub fn attach_microvm_plan(
         extra.extend(["--dev-bind".to_owned(), dev.clone(), dev.clone()]);
     }
     extra.extend(["--dir".to_owned(), VM_RUNTIME_DIR.to_owned()]);
+    extra.extend(["--dir".to_owned(), format!("{VM_RUNTIME_DIR}/bin")]);
+    bind_vmm_binaries(&mut vm_plan, &mut extra);
     if let Some(kernel) = spec.kernel_image() {
         extra.extend([
             "--ro-bind".to_owned(),
@@ -99,12 +101,19 @@ pub fn attach_microvm_plan(
             crate::microvm::supervise::TAP_LOCK_DIR.to_owned(),
         ]);
     }
-    if let Some(source) = guest_init_source() {
-        extra.extend([
-            "--ro-bind".to_owned(),
-            source,
-            crate::microvm::GUEST_INIT_PATH.to_owned(),
-        ]);
+    // Block-device guests carry the init binary inside their rootfs image. Only the live
+    // virtio-fs root needs the host binary bound into the exported sandbox view, under the
+    // writable `/tmp` tmpfs that the guest kernel can execute at boot.
+    if spec.disk_mode() == VmDiskMode::VirtioFsLive
+        && let Some(source) = guest_init_source()
+    {
+        let destination = super::kernel::live_guest_init_path();
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&destination);
+        extra.extend(["--ro-bind".to_owned(), source, destination]);
     }
 
     let spec_json = serde_json::to_string(spec)?;
@@ -178,6 +187,49 @@ pub fn attach_microvm_plan(
     plan.gates_applied = rewritten_gates;
     plan.microvm = Some(vm_plan);
     Ok(())
+}
+
+/// Binds resolved VMM binaries into the sandbox tmpfs so installs outside the exported view
+/// (for example `~/.local/bin/firecracker` when `$HOME` is masked) remain runnable.
+pub(super) fn bind_vmm_binaries(
+    plan: &mut crate::domain::MicroVmExecutionPlan,
+    extra: &mut Vec<String>,
+) {
+    let mut bound = std::collections::BTreeSet::new();
+    bind_vmm_argv(&mut plan.vmm_argv, extra, &mut bound);
+    if let Some(argv) = plan.virtiofsd_argv.as_mut() {
+        bind_vmm_argv(argv, extra, &mut bound);
+    }
+}
+
+fn bind_vmm_argv(
+    argv: &mut [String],
+    extra: &mut Vec<String>,
+    bound: &mut std::collections::BTreeSet<String>,
+) {
+    let Some(name) = argv.first().cloned() else {
+        return;
+    };
+    let Some(resolved) = crate::sandbox::find_binary_on_path(&name) else {
+        return;
+    };
+    let base = std::path::Path::new(&resolved)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("vmm");
+    let dest = format!("{VM_RUNTIME_DIR}/bin/{base}");
+    if bound.insert(dest.clone()) {
+        // The runtime canonicalizes both sides of a bind before emitting it, so the
+        // sandbox-side destination must also exist on the host path.
+        let _ = std::fs::create_dir_all(format!("{VM_RUNTIME_DIR}/bin"));
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&dest);
+        extra.extend(["--ro-bind".to_owned(), resolved, dest.clone()]);
+    }
+    argv[0] = dest;
 }
 
 fn guest_init_source() -> Option<String> {

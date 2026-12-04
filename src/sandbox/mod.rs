@@ -13,6 +13,7 @@ pub use self::cgroup::{
 };
 pub use self::doctor::run_doctor_checks;
 pub use self::env::{SANITIZED_LAUNCHER_PATH, sanitized_command};
+pub(crate) use self::policy::find_binary_on_path;
 pub use self::policy::{
     AGENT_SHELL_APPARMOR_PROFILE, FORBIDDEN_RW_EXACT_PATHS, FORBIDDEN_RW_HOME_SECRET_SUBTREES,
     FORBIDDEN_RW_SYSTEM_PATHS, SocketMaskKind, SocketMaskTarget, aa_exec_confinement_prefix,

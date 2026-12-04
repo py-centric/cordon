@@ -231,7 +231,7 @@ cordon run -p untrusted-code -w /tmp/sample \
   --vm-rootfs /var/lib/cordon/images/alpine-audit.erofs -- ./sample
 ```
 
-The packaged `.deb` and tarball install `cordon-guest-init` at `/usr/lib/cordon/cordon-guest-init`. Development builds resolve the sibling `cordon-guest-init` binary automatically. Sealed block guests require `mke2fs`; QEMU live-workspace guests require `qemu-system-x86_64` and `virtiofsd`.
+The packaged `.deb` and tarball install `cordon-guest-init` at `/usr/lib/cordon/cordon-guest-init`. Development builds resolve the sibling `cordon-guest-init` binary automatically. Sealed block guests run it from the rootfs image; live virtio-fs guests receive a read-only bind at `/tmp/cordon-vm/cordon-guest-init` inside the sandbox. Sealed block guests require `mke2fs`; QEMU live-workspace guests require `qemu-system-x86_64` and `virtiofsd`.
 
 Design, threat model, and roadmap: [`docs/design/microvm-isolation.md`](docs/design/microvm-isolation.md).
 
