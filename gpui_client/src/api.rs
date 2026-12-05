@@ -19,6 +19,7 @@ const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 pub struct ApiClient {
     base: String,
     client: Client,
+    has_token: bool,
 }
 
 impl ApiClient {
@@ -29,6 +30,9 @@ impl ApiClient {
     /// sent in clear text to a remote control plane.
     pub fn new(base: impl Into<String>, token: Option<String>) -> Result<Self, String> {
         let base = normalize_base(&base.into())?;
+        let has_token = token
+            .as_deref()
+            .is_some_and(|token| !token.trim().is_empty());
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         if let Some(token) = token.filter(|token| !token.trim().is_empty()) {
@@ -52,13 +56,23 @@ impl ApiClient {
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .map_err(|e| format!("HTTP client: {e}"))?;
-        Ok(Self { base, client })
+        Ok(Self {
+            base,
+            client,
+            has_token,
+        })
     }
 
     /// Returns the configured base URL.
     #[must_use]
     pub fn base(&self) -> &str {
         &self.base
+    }
+
+    /// Returns true when a bearer token is configured.
+    #[must_use]
+    pub const fn has_token(&self) -> bool {
+        self.has_token
     }
 
     fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {

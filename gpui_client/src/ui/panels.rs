@@ -4,7 +4,9 @@ use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 use serde_json::Value;
 
 use super::components::{chip, row, status_dot};
-use super::{CordonApp, PanelTab, panels_assets, panels_catalog, panels_features};
+use super::{
+    CordonApp, PanelTab, panels_assets, panels_catalog, panels_connection, panels_features,
+};
 
 pub(super) fn panel(
     app: &mut CordonApp,
@@ -57,6 +59,7 @@ fn content(
         PanelTab::Gates => panels_catalog::gates(app, colors),
         PanelTab::Simulator => panels_features::simulator(app, colors, window, cx),
         PanelTab::Profiles => panels_catalog::profiles(app, colors, cx),
+        PanelTab::Connection => panels_connection::connection(app, colors, cx),
     }
 }
 

@@ -21,6 +21,7 @@ Native desktop client for the Cordon control plane, built with `gpui-ce`.
 - Bearer token support through `CORDON_API_TOKEN` or `CORDON_API_TOKEN_FILE`.
 - Refuses to send a bearer token over plain HTTP to a non-loopback host.
 - RFC 7807 problem details with trace IDs, bounded response sizes, path-segment encoding, and `Idempotency-Key` on mutations.
+- Connection panel with base URL, auth mode, server version, health/readiness, poll state, a test action, and redacted diagnostics copied to the clipboard.
 
 ## Run
 

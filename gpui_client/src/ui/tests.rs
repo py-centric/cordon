@@ -180,3 +180,20 @@ fn validation_paths_and_local_transitions_stay_consistent(cx: &mut TestAppContex
     });
     result.unwrap_or_else(|e| panic!("update: {e}"));
 }
+
+#[gpui::test]
+fn diagnostics_report_connection_state_without_the_token(cx: &mut TestAppContext) {
+    let api = ApiClient::new("http://127.0.0.1:1", Some("super-secret-token".to_owned()))
+        .unwrap_or_else(|e| panic!("api: {e}"));
+    let window = cx.add_window(|_window, cx| CordonApp::new(api, cx));
+    let result = window.update(cx, |app, _window, _cx| {
+        let report = app.diagnostics();
+        assert!(report.contains("http://127.0.0.1:1"));
+        assert!(report.contains("bearer token"));
+        assert!(report.contains("Cordon GPUI"));
+        assert!(!report.contains("super-secret-token"));
+        app.tab = PanelTab::Connection;
+        assert_eq!(app.tab.key(), "nav.connection");
+    });
+    result.unwrap_or_else(|e| panic!("update: {e}"));
+}
