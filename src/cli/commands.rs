@@ -312,7 +312,11 @@ pub enum Commands {
     },
 
     /// Verify host kernel LSM capabilities and sandbox toolchain binaries.
-    Doctor,
+    Doctor {
+        /// Exit non-zero unless Gate 1, Gate 2, and Gate 5 are all live-ready.
+        #[arg(long)]
+        strict: bool,
+    },
 
     /// Start the `axum` HTTP Control Plane and WCAG AA Web Dashboard.
     Serve {

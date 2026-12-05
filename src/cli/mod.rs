@@ -2,6 +2,7 @@
 
 mod commands;
 mod dispatch;
+mod doctor;
 mod plan;
 mod subcommands;
 #[cfg(test)]
@@ -104,6 +105,21 @@ pub enum ConfigSubcommand {
         /// Path to the configuration file to validate.
         #[arg(short, long, value_hint = ValueHint::FilePath)]
         file: PathBuf,
+    },
+
+    /// Write the resolved L7 policy for a config without launching a sandbox.
+    Policy {
+        /// Path to the configuration file.
+        #[arg(short, long, value_hint = ValueHint::FilePath)]
+        file: PathBuf,
+        /// Output policy JSON path.
+        #[arg(
+            short,
+            long,
+            default_value = "/run/cordon/policy.json",
+            value_hint = ValueHint::FilePath
+        )]
+        output: PathBuf,
     },
 }
 

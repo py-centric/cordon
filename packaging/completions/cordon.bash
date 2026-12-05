@@ -85,6 +85,9 @@ _cordon() {
             cordon__subcmd__config,list-templates)
                 cmd="cordon__subcmd__config__subcmd__list__subcmd__templates"
                 ;;
+            cordon__subcmd__config,policy)
+                cmd="cordon__subcmd__config__subcmd__policy"
+                ;;
             cordon__subcmd__config,validate)
                 cmd="cordon__subcmd__config__subcmd__validate"
                 ;;
@@ -96,6 +99,9 @@ _cordon() {
                 ;;
             cordon__subcmd__config__subcmd__help,list-templates)
                 cmd="cordon__subcmd__config__subcmd__help__subcmd__list__subcmd__templates"
+                ;;
+            cordon__subcmd__config__subcmd__help,policy)
+                cmd="cordon__subcmd__config__subcmd__help__subcmd__policy"
                 ;;
             cordon__subcmd__config__subcmd__help,validate)
                 cmd="cordon__subcmd__config__subcmd__help__subcmd__validate"
@@ -159,6 +165,9 @@ _cordon() {
                 ;;
             cordon__subcmd__help__subcmd__config,list-templates)
                 cmd="cordon__subcmd__help__subcmd__config__subcmd__list__subcmd__templates"
+                ;;
+            cordon__subcmd__help__subcmd__config,policy)
+                cmd="cordon__subcmd__help__subcmd__config__subcmd__policy"
                 ;;
             cordon__subcmd__help__subcmd__config,validate)
                 cmd="cordon__subcmd__help__subcmd__config__subcmd__validate"
@@ -267,7 +276,7 @@ _cordon() {
             return 0
             ;;
         cordon__subcmd__config)
-            opts="-h --json --allow-reserved-env --allow-workspace-plugins --help list-templates init validate help"
+            opts="-h --json --allow-reserved-env --allow-workspace-plugins --help list-templates init validate policy help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -281,7 +290,7 @@ _cordon() {
             return 0
             ;;
         cordon__subcmd__config__subcmd__help)
-            opts="list-templates init validate help"
+            opts="list-templates init validate policy help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -323,6 +332,20 @@ _cordon() {
             return 0
             ;;
         cordon__subcmd__config__subcmd__help__subcmd__list__subcmd__templates)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        cordon__subcmd__config__subcmd__help__subcmd__policy)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -424,6 +447,80 @@ _cordon() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        cordon__subcmd__config__subcmd__policy)
+            opts="-f -o -h --file --output --json --allow-reserved-env --allow-workspace-plugins --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --file)
+                    local oldifs
+                    if [ -n "${IFS+x}" ]; then
+                        oldifs="$IFS"
+                    fi
+                    IFS=$'\n'
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    if [ -n "${oldifs+x}" ]; then
+                        IFS="$oldifs"
+                    fi
+                    if [[ "${BASH_VERSINFO[0]}" -ge 4 ]]; then
+                        compopt -o filenames
+                    fi
+                    return 0
+                    ;;
+                -f)
+                    local oldifs
+                    if [ -n "${IFS+x}" ]; then
+                        oldifs="$IFS"
+                    fi
+                    IFS=$'\n'
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    if [ -n "${oldifs+x}" ]; then
+                        IFS="$oldifs"
+                    fi
+                    if [[ "${BASH_VERSINFO[0]}" -ge 4 ]]; then
+                        compopt -o filenames
+                    fi
+                    return 0
+                    ;;
+                --output)
+                    local oldifs
+                    if [ -n "${IFS+x}" ]; then
+                        oldifs="$IFS"
+                    fi
+                    IFS=$'\n'
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    if [ -n "${oldifs+x}" ]; then
+                        IFS="$oldifs"
+                    fi
+                    if [[ "${BASH_VERSINFO[0]}" -ge 4 ]]; then
+                        compopt -o filenames
+                    fi
+                    return 0
+                    ;;
+                -o)
+                    local oldifs
+                    if [ -n "${IFS+x}" ]; then
+                        oldifs="$IFS"
+                    fi
+                    IFS=$'\n'
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    if [ -n "${oldifs+x}" ]; then
+                        IFS="$oldifs"
+                    fi
+                    if [[ "${BASH_VERSINFO[0]}" -ge 4 ]]; then
+                        compopt -o filenames
+                    fi
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         cordon__subcmd__config__subcmd__validate)
             opts="-f -h --file --json --allow-reserved-env --allow-workspace-plugins --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -469,7 +566,7 @@ _cordon() {
             return 0
             ;;
         cordon__subcmd__doctor)
-            opts="-h --json --allow-reserved-env --allow-workspace-plugins --help"
+            opts="-h --strict --json --allow-reserved-env --allow-workspace-plugins --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -571,7 +668,7 @@ _cordon() {
             return 0
             ;;
         cordon__subcmd__help__subcmd__config)
-            opts="list-templates init validate"
+            opts="list-templates init validate policy"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -599,6 +696,20 @@ _cordon() {
             return 0
             ;;
         cordon__subcmd__help__subcmd__config__subcmd__list__subcmd__templates)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        cordon__subcmd__help__subcmd__config__subcmd__policy)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
