@@ -58,6 +58,7 @@ build_tarball() {
     install -m 0644 "${ROOT_DIR}/packaging/completions/_cordon" "${STAGE_DIR}/completions/_cordon"
     install -m 0644 "${ROOT_DIR}/packaging/completions/cordon.fish" "${STAGE_DIR}/completions/cordon.fish"
     install -m 0644 "${ROOT_DIR}/deploy/apparmor/usr.local.bin.agent-shell" "${STAGE_DIR}/deploy/apparmor/"
+    install -m 0755 "${ROOT_DIR}/deploy/apparmor/install-cordon-policies.sh" "${STAGE_DIR}/deploy/apparmor/"
     install -m 0755 "${ROOT_DIR}/deploy/net/setup-sandbox-net.sh" "${STAGE_DIR}/deploy/net/"
     install -m 0644 "${ROOT_DIR}/deploy/bin/cordon.sudoers" "${STAGE_DIR}/deploy/cordon.sudoers"
     install -m 0755 "${ROOT_DIR}/deploy/tests/verify_sandbox_tv.sh" "${STAGE_DIR}/deploy/tests/"
@@ -85,26 +86,37 @@ build_tarball() {
     cat > "${STAGE_DIR}/install.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-PREFIX="${PREFIX:-/usr/local}"
+PREFIX="${PREFIX:-/usr}"
+AGENT_PREFIX="${AGENT_PREFIX:-/usr/local}"
 DATADIR="${DATADIR:-/usr/share}"
 SYSCONFDIR="${SYSCONFDIR:-/etc}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo "[cordon-install] Installing binaries to ${PREFIX}/bin..."
-install -d "${PREFIX}/bin"
+echo "[cordon-install] Installing binaries to ${PREFIX}/bin and ${AGENT_PREFIX}/bin..."
+install -d "${PREFIX}/bin" "${AGENT_PREFIX}/bin"
 install -m 0755 "${HERE}/bin/cordon" "${PREFIX}/bin/cordon"
 install -d "${PREFIX}/lib/cordon"
 install -m 0755 "${HERE}/bin/cordon-guest-init" "${PREFIX}/lib/cordon/cordon-guest-init"
-install -m 0755 "${HERE}/bin/agent-sandbox" "${PREFIX}/bin/agent-sandbox"
-install -m 0755 "${HERE}/bin/agent-shell" "${PREFIX}/bin/agent-shell"
+install -m 0755 "${HERE}/bin/agent-sandbox" "${AGENT_PREFIX}/bin/agent-sandbox"
+install -m 0755 "${HERE}/bin/agent-shell" "${AGENT_PREFIX}/bin/agent-shell"
 
 echo "[cordon-install] Installing starter Cordonfile configs to ${SYSCONFDIR}/cordon/configs..."
 install -d "${SYSCONFDIR}/cordon/configs"
 install -m 0644 "${HERE}/configs/"* "${SYSCONFDIR}/cordon/configs/"
 
+echo "[cordon-install] Creating the cordon service account..."
+if ! getent group cordon >/dev/null 2>&1; then
+    groupadd --system cordon
+fi
+if ! getent passwd cordon >/dev/null 2>&1; then
+    useradd --system --gid cordon --home-dir /var/lib/cordon --no-create-home \
+        --shell /usr/sbin/nologin cordon
+fi
+
 echo "[cordon-install] Installing network, AppArmor, sudoers, and systemd assets..."
 install -d "${PREFIX}/lib/cordon" "${SYSCONFDIR}/apparmor.d" "${SYSCONFDIR}/systemd/system"
 install -m 0755 "${HERE}/deploy/net/setup-sandbox-net.sh" "${PREFIX}/lib/cordon/setup-sandbox-net.sh"
+install -m 0755 "${HERE}/deploy/apparmor/install-cordon-policies.sh" "${PREFIX}/lib/cordon/install-cordon-policies.sh"
 install -m 0644 "${HERE}/deploy/apparmor/usr.local.bin.agent-shell" "${SYSCONFDIR}/apparmor.d/usr.local.bin.agent-shell"
 install -m 0644 "${HERE}/deploy/cordon.sudoers" "${PREFIX}/lib/cordon/cordon.sudoers"
 install -m 0644 "${HERE}/systemd/"*.service "${SYSCONFDIR}/systemd/system/"
@@ -131,7 +143,11 @@ else
     echo "[cordon-install] WARNING: visudo unavailable or cordon.sudoers invalid; sudoers policy NOT installed." >&2
 fi
 
-echo "[cordon-install] Installation complete. Run 'cordon doctor' to verify host readiness."
+if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+    systemctl daemon-reload || true
+fi
+
+echo "[cordon-install] Installation complete. Run 'cordon doctor --strict' to verify full gate readiness."
 EOF
     chmod 0755 "${STAGE_DIR}/install.sh"
 
@@ -167,8 +183,9 @@ build_deb() {
     install -m 0755 "${ROOT_DIR}/packaging/deb/postrm" "${deb_root}/DEBIAN/postrm"
     install -m 0755 "${ROOT_DIR}/target/release/cordon" "${deb_root}/usr/bin/cordon"
     install -m 0755 "${ROOT_DIR}/target/release/cordon-guest-init" "${deb_root}/usr/lib/cordon/cordon-guest-init"
-    install -m 0755 "${ROOT_DIR}/deploy/bin/agent-sandbox" "${deb_root}/usr/bin/agent-sandbox"
-    install -m 0755 "${ROOT_DIR}/deploy/bin/agent-shell" "${deb_root}/usr/bin/agent-shell"
+    install -d "${deb_root}/usr/local/bin"
+    install -m 0755 "${ROOT_DIR}/deploy/bin/agent-sandbox" "${deb_root}/usr/local/bin/agent-sandbox"
+    install -m 0755 "${ROOT_DIR}/deploy/bin/agent-shell" "${deb_root}/usr/local/bin/agent-shell"
     install -m 0644 "${ROOT_DIR}/packaging/completions/cordon.bash" "${deb_root}/usr/share/bash-completion/completions/cordon"
     install -m 0644 "${ROOT_DIR}/packaging/completions/_cordon" "${deb_root}/usr/share/zsh/site-functions/_cordon"
     install -m 0644 "${ROOT_DIR}/packaging/completions/cordon.fish" "${deb_root}/usr/share/fish/vendor_completions.d/cordon.fish"
@@ -176,6 +193,7 @@ build_deb() {
     install -m 0644 "${ROOT_DIR}/docs/tldr/"*.md "${deb_root}/usr/share/tldr/pages/common/"
     install -m 0644 "${ROOT_DIR}/docs/tldr/"*.md "${deb_root}/usr/share/tealdeer/pages/"
     install -m 0755 "${ROOT_DIR}/deploy/net/setup-sandbox-net.sh" "${deb_root}/usr/lib/cordon/setup-sandbox-net.sh"
+    install -m 0755 "${ROOT_DIR}/deploy/apparmor/install-cordon-policies.sh" "${deb_root}/usr/lib/cordon/install-cordon-policies.sh"
     install -m 0644 "${ROOT_DIR}/deploy/bin/cordon.sudoers" "${deb_root}/usr/lib/cordon/cordon.sudoers"
     install -m 0644 "${ROOT_DIR}/configs/"* "${deb_root}/etc/cordon/configs/"
     install -m 0644 "${ROOT_DIR}/deploy/apparmor/usr.local.bin.agent-shell" "${deb_root}/etc/apparmor.d/usr.local.bin.agent-shell"

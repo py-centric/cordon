@@ -22,6 +22,11 @@ tasks:
     cmds:
       - task --list
 
+  deps:fetch:
+    desc: 'Fetch Cargo dependencies once so subsequent --offline builds work'
+    cmds:
+      - cargo fetch --locked
+
   build:
     desc: 'Compile type-safe Rust Cordon binary in release mode'
     cmds:
@@ -57,27 +62,28 @@ tasks:
   test:
     desc: 'Execute Cordon Rust unit and integration test suite'
     cmds:
-      - cargo test --offline
+      - CORDON_APPARMOR_TEST_PROFILE=agent_shell cargo test --offline --features test-support
 
   test:fast:
     desc: 'Execute fast library unit tests for pc test --mode fast'
     cmds:
-      - cargo test --lib --offline
+      - CORDON_APPARMOR_TEST_PROFILE=agent_shell cargo test --lib --offline --features test-support
 
   test:integration:
     desc: 'Execute 5-gate sandbox, config, CLI, and API integration tests'
     cmds:
-      - cargo test --test integration_sandbox_and_l7 --test integration_surface_and_tui --test api_control_plane --test cli_subcommands --test config_and_ports --test microvm_contracts --offline
+      - CORDON_APPARMOR_TEST_PROFILE=agent_shell cargo test --test integration_sandbox_and_l7 --test integration_surface_and_tui --test api_control_plane --test cli_subcommands --test config_and_ports --test microvm_contracts --offline --features test-support
 
   mock:test-full:
     desc: 'Execute full-stack integration test suite for pc test --mode integration'
     cmds:
-      - cargo test --test integration_sandbox_and_l7 --test integration_surface_and_tui --test api_control_plane --test cli_subcommands --test config_and_ports --test microvm_contracts --offline
+      - CORDON_APPARMOR_TEST_PROFILE=agent_shell cargo test --test integration_sandbox_and_l7 --test integration_surface_and_tui --test api_control_plane --test cli_subcommands --test config_and_ports --test microvm_contracts --offline --features test-support
 
   test:contract:
     desc: 'Verify RFC 7807 API contracts, Cordonfile schemas, and deployment script syntax'
     cmds:
-      - cargo test --test api_control_plane --test api_security_auth_headers --test api_security_limits --test config_and_ports --test microvm_contracts --offline
+      - CORDON_APPARMOR_TEST_PROFILE=agent_shell cargo test --test api_control_plane --test api_security_auth_headers --test api_security_limits --test config_and_ports --test microvm_contracts --test deployment_l7_service --offline --features test-support
+      - bash -n deploy/apparmor/install-cordon-policies.sh
       - bash -n deploy/bin/agent-sandbox
       - bash -n deploy/bin/agent-shell
       - bash -n deploy/net/setup-sandbox-net.sh
@@ -86,7 +92,7 @@ tasks:
   test:stress:
     desc: 'Execute ignored-marked sandbox hardening stress checks'
     cmds:
-      - cargo test --test hardening_paths_and_env --test hardening_isolation_and_plugins --offline -- --ignored
+      - CORDON_APPARMOR_TEST_PROFILE=agent_shell cargo test --test hardening_paths_and_env --test hardening_isolation_and_plugins --offline --features test-support -- --ignored
 
   test:coverage:
     desc: 'Measure LLVM source-based code & region/branch coverage (>= 90% lines, >= 88% regions)'
@@ -117,6 +123,11 @@ tasks:
     desc: 'Run Cordon host kernel LSM and sandbox toolchain diagnostics'
     cmds:
       - cargo run --offline -- doctor
+
+  doctor:strict:
+    desc: 'Exit non-zero unless Gate 1, Gate 2, and Gate 5 are all live-ready'
+    cmds:
+      - cargo run --offline -- doctor --strict
 
   profiles:
     desc: 'List all 6 built-in universal workload sandbox profiles'
@@ -184,6 +195,50 @@ tasks:
     desc: 'Install Cordon binary, starter configs, and Bash/Zsh/Fish completions for current user'
     cmds:
       - bash scripts/package-dist.sh install-user
+
+  deploy:full:
+    desc: 'Install system-wide, load AppArmor policies, provision Gate 1/5, and run strict doctor'
+    cmds:
+      - task: install:system
+      - |
+        set -euo pipefail
+        sudo /usr/lib/cordon/install-cordon-policies.sh --microvm
+        /usr/lib/cordon/install-cordon-policies.sh --check
+        sudo systemctl enable cordon-netns.service
+        sudo systemctl restart cordon-netns.service
+        sudo /usr/bin/cordon config policy \
+          --file /etc/cordon/configs/Cordonfile.opencode \
+          --output /run/cordon/policy.json
+        sudo systemctl enable cordon-l7.service
+        sudo systemctl restart cordon-l7.service
+        sudo /usr/bin/cordon doctor --strict
+
+  deploy:l7:
+    desc: 'Repair/restart the installed L7 unit, wait for its listener, and verify strict readiness'
+    preconditions:
+      - sh: test -x /usr/bin/cordon && test -s /run/cordon/policy.json
+        msg: 'Run task deploy:full first to install Cordon and provision the L7 policy'
+    cmds:
+      - sudo install -m 0644 packaging/systemd/cordon-l7.service /etc/systemd/system/cordon-l7.service
+      - sudo systemctl daemon-reload
+      - sudo systemctl enable cordon-l7.service
+      - sudo systemctl restart cordon-l7.service
+      - sudo /usr/bin/cordon doctor --strict
+
+  deploy:network:
+    desc: 'Repair network namespace persistence and L7; interrupts existing Cordon network sessions'
+    preconditions:
+      - sh: test -x /usr/bin/cordon && test -x /usr/lib/cordon/setup-sandbox-net.sh && test -s /run/cordon/policy.json
+        msg: 'Run task deploy:full first to install Cordon and provision the L7 policy'
+    cmds:
+      - sudo systemctl stop cordon-l7.service
+      - sudo install -m 0644 packaging/systemd/cordon-netns.service /etc/systemd/system/cordon-netns.service
+      - sudo install -m 0644 packaging/systemd/cordon-l7.service /etc/systemd/system/cordon-l7.service
+      - sudo systemctl daemon-reload
+      - sudo systemctl enable cordon-netns.service cordon-l7.service
+      - sudo systemctl restart cordon-netns.service
+      - sudo systemctl start cordon-l7.service
+      - sudo /usr/bin/cordon doctor --strict
 
   deploy:preflight:
     desc: 'Run preflight kernel, config, and script checks before host deployment'
@@ -264,6 +319,18 @@ tasks:
     desc: 'Install release binary, starter configs, and Bash/Zsh/Fish completions for current user'
     cmds:
       - bash scripts/package-dist.sh install-user
+
+  install:system:
+    desc: 'Build the release tarball and install system-wide under /usr (requires root)'
+    cmds:
+      - bash scripts/package-dist.sh tarball
+      - |
+        set -euo pipefail
+        tarball="$(ls -t dist/pycentric-cordon-*-linux-*.tar.gz | head -1)"
+        tmpdir="$(mktemp -d)"
+        trap 'rm -rf "$tmpdir"' EXIT
+        tar -xzf "$tarball" -C "$tmpdir"
+        sudo "$tmpdir"/stage-*/install.sh
 
   install:
     desc: 'Sync Rust dependencies offline/locked (ADR-L0-DX-07 canonical target)'
@@ -358,5 +425,3 @@ tasks:
       - task: audit
       - task: tea
       - task: pummel
-
-

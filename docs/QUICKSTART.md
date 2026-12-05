@@ -21,21 +21,41 @@ This guide takes you from prerequisites to your first sandboxed run and back to 
 | `tshark` | any | Gate 5 bounded PCAP ring capture |
 | Rust toolchain | `1.89` (Edition 2024) | Matches `rust-version` in [`Cargo.toml`](../Cargo.toml) |
 
-`cordon doctor` verifies all of the above in a **15-point diagnostic report**: the 7 toolchain binaries (`bwrap`, `ip`, `iptables`, `aa-status`, `mitmproxy`, `tshark`, `rustc`) plus `kernel_apparmor_lsm`, the live gate-confinement checks `apparmor_aa_exec` and `apparmor_confinement`, `kernel_tiocsti_disabled`, and four optional MicroVM readiness probes (`kvm_device_accessible`, `tun_device_accessible`, `microvm_vmm_binaries`, `btrfs_reflink_support`) that never affect the overall health flag.
+`cordon doctor` verifies all of the above in an **18-point diagnostic report**: the 7 toolchain binaries (`bwrap`, `ip`, `iptables`, `aa-status`, `mitmproxy`, `tshark`, `rustc`) plus `kernel_apparmor_lsm`, the live gate-confinement checks `apparmor_aa_exec` and `apparmor_confinement`, the Gate 1/5 readiness checks `agent_net_netns`, `l7_proxy_ready`, and `full_five_gate_ready`, `kernel_tiocsti_disabled`, and four optional MicroVM readiness probes (`kvm_device_accessible`, `tun_device_accessible`, `microvm_vmm_binaries`, `btrfs_reflink_support`). The netns and L7 checks are non-required capability checks: when they fail, inspected and allowlist profiles fail closed to `--unshare-net` and dry-run reports the effective airgap gates instead of claiming Gate 1 or Gate 5.
+
+When the AppArmor LSM is enabled, `apparmor_aa_exec` and `apparmor_confinement`
+are required for a healthy report. The confinement check performs an offline
+Bubblewrap launch: namespaces and filesystem setup run first, all capabilities
+are dropped, then AppArmor is attached and verified before the probe executes.
+This avoids granting `sys_admin` to the workload policy.
 
 ---
 
 ## 2. Install
 
 ```bash
+# 0. First time only: fetch Rust crates so --offline builds can resolve them
+task deps:fetch       # cargo fetch --locked
+
 # 1. Build the release binary (target/release/cordon)
 task build            # cargo build --release --offline
 
 # 2. Install user-local: ~/.local/bin/cordon + starter configs + Bash/Zsh/Fish completions
 task install:local
 
+# Alternative: system-wide tarball install under /usr (matches systemd units).
+# cordon goes to /usr/bin; agent-sandbox and agent-shell go to /usr/local/bin
+# so the shipped AppArmor profile attaches to the expected path.
+task install:system
+
 # Alternative: system-wide via the pc CLI orchestrator
 pc install            # installs to /usr/local/bin/cordon
+
+# One-command full host provisioning (requires sudo)
+# Installs system-wide, loads native and MicroVM AppArmor policies, provisions
+# Gate 1 netns and Gate 5 L7, writes /run/cordon/policy.json from the installed
+# opencode config, starts cordon-l7.service, then runs `cordon doctor --strict`.
+task deploy:full
 
 # Alternative: Debian/Ubuntu package
 sudo dpkg -i dist/pycentric-cordon_1.0.0_amd64.deb
