@@ -16,6 +16,18 @@ fn key(key: &str, modifiers: gpui::Modifiers) -> KeyDownEvent {
     }
 }
 
+fn composed_key(key: &str, character: &str) -> KeyDownEvent {
+    KeyDownEvent {
+        keystroke: Keystroke {
+            key: key.to_owned(),
+            key_char: Some(character.to_owned()),
+            ..Default::default()
+        },
+        is_held: false,
+        prefer_character_input: true,
+    }
+}
+
 #[gpui::test]
 fn keyboard_edits_fields_and_handles_dialogs(cx: &mut TestAppContext) {
     let api = ApiClient::new("http://127.0.0.1:1", None).unwrap_or_else(|e| panic!("api: {e}"));
@@ -26,8 +38,9 @@ fn keyboard_edits_fields_and_handles_dialogs(cx: &mut TestAppContext) {
         window.focus(&app.focus, cx);
         app.handle_key(&key("a", gpui::Modifiers::default()), window, cx);
         app.handle_key(&key("b", gpui::Modifiers::default()), window, cx);
-        assert_eq!(app.text(Field::Name), "ab");
-        assert_eq!(app.form.name, "ab");
+        app.handle_key(&composed_key("e", "é"), window, cx);
+        assert_eq!(app.text(Field::Name), "abé");
+        assert_eq!(app.form.name, "abé");
         assert!(app.form_revision > 0);
 
         app.handle_key(&key("tab", gpui::Modifiers::default()), window, cx);

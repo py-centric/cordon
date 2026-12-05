@@ -1,5 +1,7 @@
 //! Small, testable text editor used by the GPUI form fields.
 
+use unicode_segmentation::UnicodeSegmentation;
+
 /// One undo checkpoint.
 #[derive(Debug, Clone)]
 struct Snapshot {
@@ -104,12 +106,12 @@ impl TextEditor {
             self.delete_selection();
             return;
         }
-        let Some(previous) = self.text[..self.cursor].chars().next_back() else {
+        let Some(start) = previous_grapheme_start(&self.text, self.cursor) else {
             return;
         };
         self.checkpoint();
-        self.cursor -= previous.len_utf8();
-        self.text.remove(self.cursor);
+        self.text.replace_range(start..self.cursor, "");
+        self.cursor = start;
     }
 
     /// Delete forward.
@@ -119,18 +121,18 @@ impl TextEditor {
             self.delete_selection();
             return;
         }
-        if self.cursor >= self.text.len() {
+        let Some(end) = next_grapheme_end(&self.text, self.cursor) else {
             return;
-        }
+        };
         self.checkpoint();
-        self.text.remove(self.cursor);
+        self.text.replace_range(self.cursor..end, "");
     }
 
     /// Moves left.
     pub fn left(&mut self, extend: bool) {
         self.begin_selection(extend);
-        if let Some(previous) = self.text[..self.cursor].chars().next_back() {
-            self.cursor -= previous.len_utf8();
+        if let Some(start) = previous_grapheme_start(&self.text, self.cursor) {
+            self.cursor = start;
         }
         self.finish_selection(extend);
     }
@@ -138,8 +140,8 @@ impl TextEditor {
     /// Moves right.
     pub fn right(&mut self, extend: bool) {
         self.begin_selection(extend);
-        if let Some(next) = self.text[self.cursor..].chars().next() {
-            self.cursor += next.len_utf8();
+        if let Some(end) = next_grapheme_end(&self.text, self.cursor) {
+            self.cursor = end;
         }
         self.finish_selection(extend);
     }
@@ -164,7 +166,9 @@ impl TextEditor {
             return;
         }
         self.begin_selection(extend);
-        let column = self.text[self.line_start()..self.cursor].chars().count();
+        let column = self.text[self.line_start()..self.cursor]
+            .graphemes(true)
+            .count();
         if self.line_start() == 0 {
             self.cursor = 0;
         } else {
@@ -173,7 +177,7 @@ impl TextEditor {
                 .rfind('\n')
                 .map_or(0, |index| index + 1);
             self.cursor =
-                char_offset(&self.text[previous_start..previous_end], column) + previous_start;
+                grapheme_offset(&self.text[previous_start..previous_end], column) + previous_start;
         }
         self.finish_selection(extend);
     }
@@ -184,7 +188,9 @@ impl TextEditor {
             return;
         }
         self.begin_selection(extend);
-        let column = self.text[self.line_start()..self.cursor].chars().count();
+        let column = self.text[self.line_start()..self.cursor]
+            .graphemes(true)
+            .count();
         let end = self.line_end();
         if end == self.text.len() {
             self.cursor = end;
@@ -193,7 +199,7 @@ impl TextEditor {
             let next_end = self.text[next_start..]
                 .find('\n')
                 .map_or(self.text.len(), |index| next_start + index);
-            self.cursor = char_offset(&self.text[next_start..next_end], column) + next_start;
+            self.cursor = grapheme_offset(&self.text[next_start..next_end], column) + next_start;
         }
         self.finish_selection(extend);
     }
@@ -272,10 +278,30 @@ impl TextEditor {
     }
 }
 
-fn char_offset(text: &str, column: usize) -> usize {
-    text.char_indices()
+fn grapheme_offset(text: &str, column: usize) -> usize {
+    text.grapheme_indices(true)
         .nth(column)
         .map_or(text.len(), |(index, _)| index)
+}
+
+fn previous_grapheme_start(text: &str, cursor: usize) -> Option<usize> {
+    if cursor == 0 {
+        return None;
+    }
+    text[..cursor]
+        .grapheme_indices(true)
+        .next_back()
+        .map(|(index, _)| index)
+}
+
+fn next_grapheme_end(text: &str, cursor: usize) -> Option<usize> {
+    if cursor >= text.len() {
+        return None;
+    }
+    text[cursor..]
+        .graphemes(true)
+        .next()
+        .map(|grapheme| cursor + grapheme.len())
 }
 
 #[cfg(test)]
