@@ -35,7 +35,7 @@ impl CordonApp {
     pub(crate) fn save(&mut self, cx: &mut Context<Self>) {
         self.sync_form();
         let Some(id) = self.selected_id.clone() else {
-            self.error = Some("Select a sandbox before saving.".to_owned());
+            self.error = Some(self.t("status.select_save").to_owned());
             return;
         };
         let form = self.form.clone();
@@ -61,7 +61,7 @@ impl CordonApp {
     /// Requests deletion of the selected sandbox.
     pub(crate) fn delete(&mut self, _cx: &mut Context<Self>) {
         let Some(id) = self.selected_id.clone() else {
-            self.error = Some("Select a sandbox before deleting.".to_owned());
+            self.error = Some(self.t("status.select_delete").to_owned());
             return;
         };
         self.confirm = Some(ConfirmAction::DeleteSandbox(id));
@@ -70,7 +70,7 @@ impl CordonApp {
     /// Compiles the selected sandbox.
     pub(crate) fn compile(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.selected_id.clone() else {
-            self.error = Some("Select a sandbox before compiling.".to_owned());
+            self.error = Some(self.t("status.select_compile").to_owned());
             return;
         };
         self.spawn_action(
@@ -88,11 +88,11 @@ impl CordonApp {
     /// Starts the selected sandbox.
     pub(crate) fn run(&mut self, cx: &mut Context<Self>) {
         if self.dirty() {
-            self.error = Some("Save changes before running.".to_owned());
+            self.error = Some(self.t("status.save_before_run").to_owned());
             return;
         }
         let Some(id) = self.selected_id.clone() else {
-            self.error = Some("Select a sandbox before running.".to_owned());
+            self.error = Some(self.t("status.select_run").to_owned());
             return;
         };
         self.spawn_action(
@@ -114,7 +114,7 @@ impl CordonApp {
     /// Stops the selected sandbox.
     pub(crate) fn stop(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.selected_id.clone() else {
-            self.error = Some("Select a sandbox before stopping.".to_owned());
+            self.error = Some(self.t("status.select_stop").to_owned());
             return;
         };
         self.spawn_action(
