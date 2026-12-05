@@ -246,6 +246,15 @@ fn qemu_virtio_fs_plan_exports_the_sandbox_view_with_shared_memory() {
     let joined = plan.vmm_argv.join(" ");
     assert!(joined.contains("-M microvm,"));
     assert!(joined.contains("-enable-kvm"));
+    assert!(
+        !joined.contains("-nodefaults"),
+        "QEMU microvm needs firmware defaults to pass the kernel through fw_cfg"
+    );
+    assert!(
+        !joined.contains("x-option-roms=off"),
+        "disabling option ROMs prevents the microvm firmware from booting the kernel"
+    );
+    assert!(joined.contains("-monitor none"));
     assert!(joined.contains("memory-backend-memfd,id=mem,size=1024M,share=on"));
     assert!(joined.contains("vhost-user-fs-device,chardev=fs0,tag=cordonroot"));
     assert!(joined.contains("rootfstype=virtiofs root=cordonroot rw"));
