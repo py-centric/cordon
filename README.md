@@ -235,6 +235,8 @@ The packaged `.deb` and tarball install `cordon-guest-init` at `/usr/lib/cordon/
 
 Design, threat model, and roadmap: [`docs/design/microvm-isolation.md`](docs/design/microvm-isolation.md).
 
+GPUI desktop qualification matrix and remaining blockers: [`docs/design/gpui-release-qualification.md`](docs/design/gpui-release-qualification.md).
+
 ## 5. Packaging, Distribution & Shell Completions (`dist/` & `packaging/`)
 
 Cordon ships with a reproducible packaging pipeline ([`scripts/package-dist.sh`](scripts/package-dist.sh) and [`packaging/`](packaging)) supporting validated standalone Linux tarballs, Debian/Ubuntu `.deb`, `systemd` service units, and native **Bash**, **Zsh**, and **Fish** shell completions. RPM, AppImage, and Flatpak definitions are experimental and are not produced by the current release pipeline ([`packaging/completions/`](packaging/completions)):

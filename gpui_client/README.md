@@ -60,7 +60,8 @@ Snapshot creation writes to `/var/lib/cordon/snapshots`, so the control plane mu
 
 - Linux x86_64 on X11 and Wayland is the qualified desktop target.
 - macOS and Windows are not qualified for this release.
-- Firecracker is the qualified MicroVM backend. QEMU MicroVM remains experimental in this release and is labeled in the form.
+- Firecracker is the qualified MicroVM backend. QEMU MicroVM remains experimental because the available kernels lack built-in virtio-blk, virtio-console, and ext4; see [`docs/design/gpui-release-qualification.md`](../docs/design/gpui-release-qualification.md) for the required kernel features.
+- Live Firecracker snapshot create and restore are release blockers until the privileged snapshot directory is provisioned and the create, restore, run, and cleanup cycle passes.
 - Flutter remains the mobile, tablet, and web companion; the TUI remains independent.
 
 ## Checks
