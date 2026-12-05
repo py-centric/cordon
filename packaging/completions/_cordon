@@ -367,6 +367,19 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(policy)
+_arguments "${_arguments_options[@]}" : \
+'-f+[Path to the configuration file]:FILE:_files' \
+'--file=[Path to the configuration file]:FILE:_files' \
+'-o+[Output policy JSON path]:OUTPUT:_files' \
+'--output=[Output policy JSON path]:OUTPUT:_files' \
+'--json[Emit machine-parseable JSON to stdout while routing diagnostics to stderr]' \
+'--allow-reserved-env[Permit reserved environment keys (SSL_CERT_FILE, HTTPS_PROXY, LD_PRELOAD, ...) to be set from configs or \`--env\`; overrides are recorded as audited warnings]' \
+'--allow-workspace-plugins[Permit workspace-relative plugin manifests (\`./plugins/*/plugin.toml\`) to be loaded; denied by default so hostile workspaces cannot shadow or extend the plugin catalog]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_cordon__subcmd__config__subcmd__help_commands" \
@@ -388,6 +401,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (validate)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(policy)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -547,6 +564,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (doctor)
 _arguments "${_arguments_options[@]}" : \
+'--strict[Exit non-zero unless Gate 1, Gate 2, and Gate 5 are all live-ready]' \
 '--json[Emit machine-parseable JSON to stdout while routing diagnostics to stderr]' \
 '--allow-reserved-env[Permit reserved environment keys (SSL_CERT_FILE, HTTPS_PROXY, LD_PRELOAD, ...) to be set from configs or \`--env\`; overrides are recorded as audited warnings]' \
 '--allow-workspace-plugins[Permit workspace-relative plugin manifests (\`./plugins/*/plugin.toml\`) to be loaded; denied by default so hostile workspaces cannot shadow or extend the plugin catalog]' \
@@ -683,6 +701,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(policy)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -793,6 +815,7 @@ _cordon__subcmd__config_commands() {
 'list-templates:List built-in reproducible environment templates (\`opencode\`, \`antigravity\`, \`python-sandbox\`, \`package-build\`)' \
 'init:Scaffold a reproducible \`Cordonfile\`, \`Cordonfile.toml\`, or \`cordon.json\` from a template' \
 'validate:Validate a \`Cordonfile\`, \`Cordonfile.toml\`, or \`cordon.json\` and preview its 5-gate launch plan' \
+'policy:Write the resolved L7 policy for a config without launching a sandbox' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'cordon config commands' commands "$@"
@@ -803,6 +826,7 @@ _cordon__subcmd__config__subcmd__help_commands() {
 'list-templates:List built-in reproducible environment templates (\`opencode\`, \`antigravity\`, \`python-sandbox\`, \`package-build\`)' \
 'init:Scaffold a reproducible \`Cordonfile\`, \`Cordonfile.toml\`, or \`cordon.json\` from a template' \
 'validate:Validate a \`Cordonfile\`, \`Cordonfile.toml\`, or \`cordon.json\` and preview its 5-gate launch plan' \
+'policy:Write the resolved L7 policy for a config without launching a sandbox' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'cordon config help commands' commands "$@"
@@ -822,6 +846,11 @@ _cordon__subcmd__config__subcmd__help__subcmd__list-templates_commands() {
     local commands; commands=()
     _describe -t commands 'cordon config help list-templates commands' commands "$@"
 }
+(( $+functions[_cordon__subcmd__config__subcmd__help__subcmd__policy_commands] )) ||
+_cordon__subcmd__config__subcmd__help__subcmd__policy_commands() {
+    local commands; commands=()
+    _describe -t commands 'cordon config help policy commands' commands "$@"
+}
 (( $+functions[_cordon__subcmd__config__subcmd__help__subcmd__validate_commands] )) ||
 _cordon__subcmd__config__subcmd__help__subcmd__validate_commands() {
     local commands; commands=()
@@ -836,6 +865,11 @@ _cordon__subcmd__config__subcmd__init_commands() {
 _cordon__subcmd__config__subcmd__list-templates_commands() {
     local commands; commands=()
     _describe -t commands 'cordon config list-templates commands' commands "$@"
+}
+(( $+functions[_cordon__subcmd__config__subcmd__policy_commands] )) ||
+_cordon__subcmd__config__subcmd__policy_commands() {
+    local commands; commands=()
+    _describe -t commands 'cordon config policy commands' commands "$@"
 }
 (( $+functions[_cordon__subcmd__config__subcmd__validate_commands] )) ||
 _cordon__subcmd__config__subcmd__validate_commands() {
@@ -892,6 +926,7 @@ _cordon__subcmd__help__subcmd__config_commands() {
 'list-templates:List built-in reproducible environment templates (\`opencode\`, \`antigravity\`, \`python-sandbox\`, \`package-build\`)' \
 'init:Scaffold a reproducible \`Cordonfile\`, \`Cordonfile.toml\`, or \`cordon.json\` from a template' \
 'validate:Validate a \`Cordonfile\`, \`Cordonfile.toml\`, or \`cordon.json\` and preview its 5-gate launch plan' \
+'policy:Write the resolved L7 policy for a config without launching a sandbox' \
     )
     _describe -t commands 'cordon help config commands' commands "$@"
 }
@@ -904,6 +939,11 @@ _cordon__subcmd__help__subcmd__config__subcmd__init_commands() {
 _cordon__subcmd__help__subcmd__config__subcmd__list-templates_commands() {
     local commands; commands=()
     _describe -t commands 'cordon help config list-templates commands' commands "$@"
+}
+(( $+functions[_cordon__subcmd__help__subcmd__config__subcmd__policy_commands] )) ||
+_cordon__subcmd__help__subcmd__config__subcmd__policy_commands() {
+    local commands; commands=()
+    _describe -t commands 'cordon help config policy commands' commands "$@"
 }
 (( $+functions[_cordon__subcmd__help__subcmd__config__subcmd__validate_commands] )) ||
 _cordon__subcmd__help__subcmd__config__subcmd__validate_commands() {

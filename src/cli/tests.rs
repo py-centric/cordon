@@ -1,8 +1,30 @@
 use clap::Parser;
 use clap_complete::Shell;
 
-use super::subcommands::{handle_completions, handle_doctor, handle_evaluate_url, handle_vm};
-use super::{CordonCli, VmSubcommand, execute_cli};
+use super::doctor::doctor_exit_code;
+use super::subcommands::{
+    handle_completions, handle_config, handle_doctor, handle_evaluate_url, handle_vm,
+};
+use super::{ConfigSubcommand, CordonCli, VmSubcommand, execute_cli};
+use crate::domain::{DoctorCheck, DoctorReport};
+
+#[test]
+fn config_policy_writes_resolved_policy() -> anyhow::Result<()> {
+    let output = std::env::temp_dir().join(format!("cordon-policy-{}.json", uuid::Uuid::new_v4()));
+    let code = handle_config(
+        ConfigSubcommand::Policy {
+            file: std::path::PathBuf::from("configs/Cordonfile.opencode"),
+            output: output.clone(),
+        },
+        true,
+    )?;
+    assert_eq!(code, 0);
+    let text = std::fs::read_to_string(&output)?;
+    assert!(text.contains("allowed_domains"));
+    assert!(text.contains("api.github.com"));
+    let _ = std::fs::remove_file(&output);
+    Ok(())
+}
 
 #[test]
 fn subcommands_eval_vm_doctor_and_completions() -> anyhow::Result<()> {
@@ -36,8 +58,20 @@ fn subcommands_eval_vm_doctor_and_completions() -> anyhow::Result<()> {
         })
         .is_err()
     );
-    assert_eq!(handle_doctor(true)?, 0);
-    assert_eq!(handle_doctor(false)?, 0);
+    assert_eq!(handle_doctor(true, false)?, 0);
+    assert_eq!(handle_doctor(false, false)?, 0);
+    let report = DoctorReport {
+        healthy: true,
+        platform_summary: "test".to_owned(),
+        checks: vec![DoctorCheck {
+            name: "full_five_gate_ready".to_owned(),
+            passed: false,
+            required: false,
+            detail: "test".to_owned(),
+        }],
+    };
+    assert_eq!(doctor_exit_code(&report, false), 0);
+    assert_eq!(doctor_exit_code(&report, true), 1);
 
     let out_file = std::env::temp_dir().join(format!("cordon-comp-{}.bash", uuid::Uuid::new_v4()));
     assert_eq!(handle_completions(Shell::Bash, Some(&out_file), true)?, 0);

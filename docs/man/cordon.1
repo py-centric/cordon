@@ -58,7 +58,11 @@ and
 configurations. Subcommands:
 .BR list-templates ,
 .BR init ,
-.BR validate .
+.BR validate ,
+.BR policy .
+The
+.B policy
+subcommand writes the resolved Gate 4/5 L7 policy JSON without launching a sandbox.
 .TP
 .B inspect-cmd
 Compile and print the Bubblewrap and network namespace launch plan without
@@ -87,8 +91,12 @@ Evaluate an outbound URL against domain, DNS-over-HTTPS, method, and secret
 leak rules.
 .TP
 .B doctor
-Verify host kernel LSM support, KVM, VMM helpers, and sandbox toolchain
-binaries.
+Verify host kernel LSM support, AppArmor policy attachment, Gate 1 netns,
+Gate 5 L7 proxy readiness, KVM, VMM helpers, and sandbox toolchain binaries.
+The report includes effective Gate 1/5 readiness so inspected launches that
+fall back to the airgap are not reported as fully confined. Use
+.B \-\-strict
+to exit non-zero unless Gate 1, Gate 2, and Gate 5 are all live-ready.
 .TP
 .B serve
 Start the axum HTTP control plane and web dashboard.
@@ -218,7 +226,9 @@ Runtime Layer 7 policy file for
 .B CORDON_REQUIRE_APPARMOR
 When set to
 .BR 1 ,
-refuse live launches that cannot attach an enforcing AppArmor profile.
+refuse live launches unless the plan embeds Cordon's verified enforce-mode guard.
+On hosts with the AppArmor LSM enabled, live launches already fail closed without
+a verified profile.
 .TP
 .B CORDON_VM_DNS
 Guest resolver address for MicroVM launches.

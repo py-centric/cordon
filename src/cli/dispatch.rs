@@ -11,7 +11,8 @@ use crate::l7_policy::{POLICY_FILE_ENV, write_policy_file};
 use crate::l7_proxy::run_l7_proxy_server;
 use crate::repl::{ReplNetMode, ReplSession, run_interactive_repl};
 use crate::sandbox::{
-    prepare_live_execution_argv, prepare_live_execution_argv_enforced, sanitized_command,
+    apply_live_argv, effective_gates_applied, prepare_live_execution_argv,
+    prepare_live_execution_argv_enforced, sanitized_command,
 };
 use crate::tui::{render_tui_snapshot, run_interactive_tui};
 
@@ -40,17 +41,20 @@ fn execute_run_command(
 ) -> Result<i32> {
     let offline = net_mode == ReplNetMode::Airgap;
     let host_net = net_mode == ReplNetMode::Direct;
-    let plan = build_plan_from_cli_options(input)?;
+    let mut plan = build_plan_from_cli_options(input)?;
     log_stderr_diagnostic("INFO", "sandbox.run", &plan.profile_name);
 
     if dry_run {
+        let (live_argv, notice) = prepare_live_execution_argv(&plan, offline, host_net);
+        if let Some(ref notice) = notice {
+            log_stderr_diagnostic("WARN", "sandbox.launch_notice", notice);
+        }
+        plan.gates_applied = effective_gates_applied(&plan, offline, host_net);
+        apply_live_argv(&mut plan, &live_argv);
         if json {
             println!("{}", serde_json::to_string_pretty(&plan)?);
-        } else if offline || host_net {
-            let (live_argv, _) = prepare_live_execution_argv(&plan, offline, host_net);
-            println!("{}", live_argv.join(" "));
         } else {
-            println!("{}", plan.full_argv.join(" "));
+            println!("{}", live_argv.join(" "));
         }
         return Ok(0);
     }
@@ -89,13 +93,15 @@ fn execute_shell_command(
 ) -> Result<i32> {
     let offline = net_mode == ReplNetMode::Airgap;
     let host_net = net_mode == ReplNetMode::Direct;
-    let plan = build_plan_from_cli_options(input)?;
+    let mut plan = build_plan_from_cli_options(input)?;
     log_stderr_diagnostic("INFO", "sandbox.shell", &plan.profile_name);
     let (live_argv, fallback_notice) = prepare_live_execution_argv(&plan, offline, host_net);
     if let Some(ref notice) = fallback_notice {
         log_stderr_diagnostic("WARN", "sandbox.launch_notice", notice);
     }
     if dry_run {
+        plan.gates_applied = effective_gates_applied(&plan, offline, host_net);
+        apply_live_argv(&mut plan, &live_argv);
         if json {
             println!("{}", serde_json::to_string_pretty(&plan)?);
         } else {
@@ -325,7 +331,7 @@ pub async fn execute_cli(cli: CordonCli) -> Result<i32> {
             body,
         } => handle_evaluate_url(&profile, &url, &method, body.as_deref(), cli.json),
         Commands::Vm { action } => handle_vm(action),
-        Commands::Doctor => handle_doctor(cli.json),
+        Commands::Doctor { strict } => handle_doctor(cli.json, strict),
         Commands::Serve { host, port } => {
             log_stderr_diagnostic("INFO", "control_plane.serve", &format!("{host}:{port}"));
             serve_control_plane(&host, port).await?;

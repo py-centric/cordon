@@ -47,6 +47,19 @@ Verify the installation and your host:
 cordon doctor
 ```
 
+Use strict mode in CI or production preflight to require Gate 1, Gate 2, and
+Gate 5 to be live-ready:
+
+```bash
+cordon doctor --strict
+```
+
+> **CachyOS / Arch dependency note:** `anyhow`, `axum`, and the other Rust
+> dependencies are Cargo crates, not Arch packages. `pacman -S anyhow` will fail.
+> They are pinned in `Cargo.lock` and resolved by Cargo. Run `task deps:fetch`
+> once with network access before using `--offline` builds. For a fully
+> disconnected host, use `cargo vendor` and transport the vendor directory.
+
 ---
 
 ## 3. First Dry-Run (no execution, no privileges)

@@ -37,7 +37,7 @@ pub struct CliPlanCompileInput<'a> {
 /// (`--dry-run`, `inspect-cmd`, and the API compile plans normally).
 pub fn ensure_live_launch_supported(plan: &SandboxLaunchPlan) -> Result<(), CordonError> {
     if std::env::var("CORDON_REQUIRE_APPARMOR").is_ok_and(|value| value == "1")
-        && !plan.full_argv.iter().any(|arg| arg == "aa-exec")
+        && !crate::sandbox::plan_has_confinement(plan)
     {
         return Err(CordonError::InvalidInput(
             "CORDON_REQUIRE_APPARMOR=1 but no enforce-mode AppArmor profile is attachable; refusing degraded live launch".to_owned(),

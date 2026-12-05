@@ -11,13 +11,14 @@ use crate::config::{CordonEnvironmentConfig, get_config_template, list_config_te
 use crate::domain::{TapSlot, Verdict};
 use crate::error::CordonError;
 use crate::groups::{list_command_group_infos, list_directory_group_infos};
-use crate::l7_policy::CordonPolicyEvaluator;
+use crate::l7_policy::{CordonPolicyEvaluator, write_policy_file};
 use crate::network::{generate_microvm_tap_commands, generate_network_setup_commands};
 use crate::plugins::{list_available_plugins_with_workspace, resolve_plugin_with_policy};
 use crate::profiles::{get_profile, list_profiles};
 use crate::repl::write_groups_summary;
 use crate::sandbox::run_doctor_checks;
 
+use super::doctor::doctor_exit_code;
 use super::{
     ConfigSubcommand, PluginSubcommand, VmSubcommand, log_stderr_diagnostic,
     render_shell_completions,
@@ -192,6 +193,28 @@ pub fn handle_config(action: ConfigSubcommand, json: bool) -> Result<i32> {
             }
             Ok(0)
         }
+        ConfigSubcommand::Policy { file, output } => {
+            let cfg = CordonEnvironmentConfig::from_file(&file)?;
+            let policy = cfg.resolve_effective_policy()?;
+            let written = write_policy_file(&policy, &output)?;
+            log_stderr_diagnostic(
+                "INFO",
+                "config.policy",
+                &format!("wrote={}", written.display()),
+            );
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "config": cfg.name,
+                        "policy_file": written.display().to_string(),
+                    }))?
+                );
+            } else {
+                println!("Wrote L7 policy to {}", written.display());
+            }
+            Ok(0)
+        }
     }
 }
 
@@ -311,7 +334,7 @@ pub fn handle_vm(action: VmSubcommand) -> Result<i32> {
     }
 }
 
-pub fn handle_doctor(json: bool) -> Result<i32> {
+pub fn handle_doctor(json: bool, strict: bool) -> Result<i32> {
     let report = run_doctor_checks();
     log_stderr_diagnostic(
         "INFO",
@@ -330,8 +353,13 @@ pub fn handle_doctor(json: bool) -> Result<i32> {
             let badge = if check.passed { "PASS" } else { "WARN" };
             println!("  [{badge}] {:<20} {}", check.name, check.detail);
         }
+        if doctor_exit_code(&report, strict) != 0 {
+            println!(
+                "STRICT: Gate 1/2/5 are not all live-ready; provision AppArmor policies, agent-net, and cordon-l7.service"
+            );
+        }
     }
-    Ok(0)
+    Ok(doctor_exit_code(&report, strict))
 }
 
 pub fn handle_completions(shell: Shell, output: Option<&Path>, json: bool) -> Result<i32> {
