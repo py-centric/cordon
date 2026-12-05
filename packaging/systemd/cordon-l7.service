@@ -13,7 +13,14 @@ Group=cordon
 # and emits one canonical JSONL audit event per flow to stdout ([INV-STDOUT-JSON]).
 Environment=HOME=/var/lib/cordon
 Environment=CORDON_POLICY_FILE=/run/cordon/policy.json
-ExecStart=/usr/bin/cordon l7-proxy --listen 10.200.1.1:8080 --policy-file /run/cordon/policy.json
+# LogsDirectory is created before ExecStart, but not necessarily before systemd
+# opens StandardOutput=append:. Redirect as the unprivileged service user only
+# after that directory exists. exec preserves the proxy's PID and exit status.
+ExecStart=/bin/sh -c 'exec /usr/bin/cordon l7-proxy --listen 10.200.1.1:8080 --policy-file /run/cordon/policy.json >> /var/log/cordon/audit.jsonl'
+# systemctl start/restart must wait for the listener, not just the fork. Open a
+# TCP connection without sending application data; never contact the Internet.
+ExecStartPost=/usr/bin/timeout 15s /bin/bash -c 'until ( : > /dev/tcp/10.200.1.1/8080 ) 2>/dev/null; do sleep 0.1; done'
+TimeoutStartSec=20s
 Restart=on-failure
 RestartSec=3
 # Audit trail: canonical JSONL appended to /var/log/cordon/audit.jsonl.
@@ -21,9 +28,10 @@ RestartSec=3
 # appended audit file 0640. Diagnostics route to stderr while stdout stays
 # machine-parseable ([INV-STDOUT-JSON]).
 LogsDirectory=cordon
+LogsDirectoryMode=0750
 StateDirectory=cordon
 UMask=0027
-StandardOutput=append:/var/log/cordon/audit.jsonl
+StandardOutput=journal
 StandardError=journal
 
 # Hardening

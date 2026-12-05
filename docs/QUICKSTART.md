@@ -133,6 +133,31 @@ cordon repl
 
 In production the L7 plane runs headless `cordon l7-proxy` under `systemd` as `cordon-l7.service`, loading `/run/cordon/policy.json` (root-owned `0644`) and writing `0640` JSONL audit events to `/var/log/cordon/audit.jsonl`. `ALLOW_DOMAIN` / `DENY_DOMAIN` in your `Cordonfile` are wired into this running enforcement plane. Forensic L3/L4 capture is bounded at approximately 1 GB (`tshark -b filesize:102400 -b files:10`).
 
+The service opens its audit file after systemd creates `LogsDirectory` and waits
+up to 15 seconds for its local TCP listener before reporting startup success.
+If an older unit fails with `status=209/STDOUT` because the log directory is
+missing, repair just this service without repeating the full installation:
+
+```bash
+task deploy:l7
+```
+
+This reinstalls the corrected unit, reloads systemd, restarts L7, and runs
+`/usr/bin/cordon doctor --strict` as root. It requires the existing policy file
+from `task deploy:full`; it does not replace your policy or AppArmor profiles.
+
+If the proxy cannot bind `10.200.1.1:8080` and `ip addr show veth-host` reports
+no device even though `cordon-netns.service` is active, repair the provisioner:
+
+```bash
+task deploy:network
+```
+
+This stops L7, installs the corrected netns and L7 units, reprovisions the Cordon
+network, and restarts L7. **Existing Cordon network sessions will be interrupted.**
+The privileged provisioner must run in the host mount namespace to publish
+`/run/netns/agent-net`; workload namespaces remain isolated by Bubblewrap.
+
 ---
 
 ## 5. Uninstall
