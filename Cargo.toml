@@ -45,6 +45,10 @@ tokio = { version = "1.50", features = ["full"] }
 tracing = "0.1"
 uuid = { version = "1.18", features = ["v4", "serde"] }
 
+[features]
+# Test-only AppArmor target injection. Never enable this for production builds.
+test-support = []
+
 [lints.rust]
 unsafe_code = "forbid"
 

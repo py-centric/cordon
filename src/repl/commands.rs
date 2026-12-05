@@ -14,7 +14,7 @@ use crate::profiles::{get_profile, list_profiles};
 use crate::repl_editor::{
     LineEditorRenderConfig, env_value_for_display, read_interactive_tty_line,
 };
-use crate::sandbox::{prepare_live_execution_argv, run_doctor_checks};
+use crate::sandbox::{effective_gates_applied, prepare_live_execution_argv, run_doctor_checks};
 
 use super::builtins::{
     handle_allow_bin, handle_allow_group, handle_deny_bin, handle_eval, handle_history,
@@ -331,7 +331,12 @@ pub(super) fn handle_repl_line<W: Write>(
                         session.net_mode == ReplNetMode::Airgap,
                         session.net_mode == ReplNetMode::Direct,
                     );
-                    writeln!(out, "Gates: {}", ts(&plan.gates_applied.join(" -> ")))?;
+                    let gates = effective_gates_applied(
+                        &plan,
+                        session.net_mode == ReplNetMode::Airgap,
+                        session.net_mode == ReplNetMode::Direct,
+                    );
+                    writeln!(out, "Gates: {}", ts(&gates.join(" -> ")))?;
                     if let Some(msg) = notice {
                         writeln!(out, "Note:  {}", ts(&msg))?;
                     }

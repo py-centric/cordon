@@ -198,11 +198,9 @@ impl CordonEnvironmentConfig {
                 plan.env_overrides.insert(k.clone(), v.clone());
                 env_flags.extend(["--setenv".to_owned(), k.clone(), v.clone()]);
             }
+            let prefix_len = plan.full_argv.len() - plan.bwrap_argv.len();
+            let mut full = plan.full_argv[..prefix_len].to_vec();
             plan.bwrap_argv.splice(split_pos..split_pos, env_flags);
-            let mut full = plan.netns_exec_argv.clone();
-            full.extend(crate::sandbox::aa_exec_confinement_prefix(
-                &plan.profile_name,
-            ));
             full.extend(plan.bwrap_argv.clone());
             plan.full_argv = full;
         }

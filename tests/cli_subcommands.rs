@@ -293,7 +293,10 @@ exit
     assert!(out_str.contains("Switched active profile to 'untrusted-code'."));
     assert!(out_str.contains("Loaded config 'configs/Cordonfile.opencode'"));
     assert!(out_str.contains("SECRET_OPENAI_KEY"));
-    assert!(out_str.contains("[dry-run] bwrap"));
+    assert!(
+        out_str.contains("[dry-run] bwrap") || out_str.contains("[dry-run] aa-exec -p"),
+        "dry-run must preserve the launcher chain"
+    );
     assert!(out_str.contains("Cleared session mounts"));
 
     // Verify prepare_live_execution_argv strips netns when unprivileged and injects --unshare-net when offline
@@ -302,6 +305,11 @@ exit
     };
     let (live_auto, notice) = prepare_live_execution_argv(&plan, false, false);
     assert_eq!(live_auto.first().map(String::as_str), Some("bwrap"));
+    assert_eq!(
+        cordon::sandbox::argv_has_confinement(&live_auto),
+        cordon::sandbox::plan_has_confinement(&plan),
+        "namespace adaptation must preserve workload confinement"
+    );
     assert!(notice.is_some());
 
     let (live_offline, _) = prepare_live_execution_argv(&plan, true, false);

@@ -14,8 +14,9 @@ use cordon::network::generate_network_setup_commands;
 use cordon::plugins::{list_available_plugins_in, resolve_plugin_in};
 use cordon::profiles::get_profile;
 use cordon::sandbox::{
-    SocketMaskKind, compile_launch_plan, prepare_live_execution_argv,
-    prepare_live_execution_argv_with_runtime, run_doctor_checks, unix_socket_mask_candidates,
+    SocketMaskKind, argv_has_confinement, compile_launch_plan, plan_has_confinement,
+    prepare_live_execution_argv, prepare_live_execution_argv_with_runtime, run_doctor_checks,
+    unix_socket_mask_candidates,
 };
 
 mod common;
@@ -146,7 +147,7 @@ fn ch04_gates_applied_never_overclaims_apparmor() {
         .map(String::as_str)
         .unwrap_or_default();
     assert!(!gate2.is_empty(), "Gate 2 status must always be reported");
-    let attached = plan.full_argv.iter().any(|a| a == "aa-exec");
+    let attached = plan_has_confinement(&plan);
     if attached {
         assert!(
             gate2.contains("aa-exec -p"),
@@ -163,14 +164,24 @@ fn ch04_gates_applied_never_overclaims_apparmor() {
 #[test]
 fn ch04_doctor_reports_confinement_status() {
     let report = run_doctor_checks();
+    let apparmor_enabled = report
+        .checks
+        .iter()
+        .any(|c| c.name == "kernel_apparmor_lsm" && c.passed);
     assert!(
         report
             .checks
             .iter()
-            .any(|c| c.name == "apparmor_confinement" && !c.required),
-        "doctor must include the confinement status check"
+            .any(|c| c.name == "apparmor_confinement" && c.required == apparmor_enabled),
+        "doctor must require verified confinement when AppArmor is enabled"
     );
     assert!(report.checks.iter().any(|c| c.name == "apparmor_aa_exec"));
+    for name in ["agent_net_netns", "l7_proxy_ready", "full_five_gate_ready"] {
+        assert!(
+            report.checks.iter().any(|check| check.name == name),
+            "doctor must report {name}"
+        );
+    }
 }
 
 #[test]
@@ -183,8 +194,8 @@ fn ch04_live_argv_matches_gates_attestation() {
         panic!("compile_launch_plan failed");
     };
     let (live_argv, _) = prepare_live_execution_argv(&plan, true, false);
-    let live_attached = live_argv.iter().any(|a| a == "aa-exec");
-    let plan_attached = plan.full_argv.iter().any(|a| a == "aa-exec");
+    let live_attached = argv_has_confinement(&live_argv);
+    let plan_attached = plan_has_confinement(&plan);
     // The spawn path and the attestation must agree on confinement (or both report none).
     let gate2 = plan
         .gates_applied

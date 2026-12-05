@@ -46,7 +46,9 @@ jobs:
       - name: Fetch Rust dependencies
         run: cargo fetch --locked
       - name: Rust test suite (offline)
-        run: cargo test --offline
+        env:
+          CORDON_APPARMOR_TEST_PROFILE: agent_shell
+        run: cargo test --offline --features test-support
 
   coverage:
     name: Coverage (cargo llvm-cov)

@@ -83,100 +83,6 @@ pub fn is_unsafe_writable_path(path_str: &str, canonical_home: Option<&Canonical
     false
 }
 
-/// AppArmor profile name of the static `agent-shell` launcher profile shipped under
-/// `deploy/apparmor/usr.local.bin.agent-shell`.
-pub const AGENT_SHELL_APPARMOR_PROFILE: &str = "agent_shell";
-
-/// Returns the AppArmor profile name rendered for a Cordon profile slug (`ai-agent` -> `cordon_ai_agent`).
-#[must_use]
-pub fn rendered_apparmor_profile_name(profile_name: &str) -> String {
-    format!("cordon_{}", profile_name.replace('-', "_"))
-}
-
-/// Parses `/sys/kernel/security/apparmor/profiles` content into `(name, mode)` pairs.
-#[must_use]
-pub fn parse_loaded_apparmor_profiles(raw: &str) -> Vec<(String, String)> {
-    raw.lines()
-        .filter_map(|line| {
-            let (name, rest) = line.split_once(" (")?;
-            let mode = rest.split(')').next().unwrap_or_default().trim();
-            Some((name.trim().to_owned(), mode.to_owned()))
-        })
-        .collect()
-}
-
-/// Reads loaded AppArmor profiles and their kernel mode (`enforce`, `complain`, `kill`).
-#[must_use]
-pub fn loaded_apparmor_profiles() -> Vec<(String, String)> {
-    let Ok(raw) = std::fs::read_to_string("/sys/kernel/security/apparmor/profiles") else {
-        return Vec::new();
-    };
-    parse_loaded_apparmor_profiles(&raw)
-}
-
-/// Reads the AppArmor profile names currently loaded in the kernel (securityfs).
-#[must_use]
-pub fn loaded_apparmor_profile_names() -> Vec<String> {
-    loaded_apparmor_profiles()
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect()
-}
-
-/// Resolves an AppArmor profile that is loaded in **enforce** mode and can confine this launch.
-///
-/// Complain-mode profiles are deliberately not accepted as confinement: they report violations
-/// without blocking them and must never be attested as an applied gate.
-#[must_use]
-pub fn apparmor_confinement_target(profile_name: &str) -> Option<String> {
-    find_binary_on_path("aa-exec")?;
-    let loaded = loaded_apparmor_profiles();
-    let rendered = rendered_apparmor_profile_name(profile_name);
-    [rendered, AGENT_SHELL_APPARMOR_PROFILE.to_owned()]
-        .into_iter()
-        .find(|candidate| {
-            loaded
-                .iter()
-                .any(|(loaded_name, mode)| loaded_name == candidate && mode == "enforce")
-        })
-}
-
-/// Builds the `aa-exec -p <profile> --` confinement prefix for live launches.
-#[must_use]
-pub fn aa_exec_confinement_prefix(profile_name: &str) -> Vec<String> {
-    match apparmor_confinement_target(profile_name) {
-        Some(target) => vec![
-            "aa-exec".to_owned(),
-            "-p".to_owned(),
-            target,
-            "--".to_owned(),
-        ],
-        None => Vec::new(),
-    }
-}
-
-/// Builds the `aa-exec -p cordon_<slug>_microvm --` prefix for Gate 3.5 launches.
-#[must_use]
-pub fn aa_exec_microvm_confinement_prefix(profile_name: &str) -> Vec<String> {
-    if find_binary_on_path("aa-exec").is_none() {
-        return Vec::new();
-    }
-    let target = format!("{}_microvm", rendered_apparmor_profile_name(profile_name));
-    if loaded_apparmor_profiles()
-        .iter()
-        .any(|(name, mode)| name == &target && mode == "enforce")
-    {
-        vec![
-            "aa-exec".to_owned(),
-            "-p".to_owned(),
-            target,
-            "--".to_owned(),
-        ]
-    } else {
-        Vec::new()
-    }
-}
-
 /// Mask overlay strategy for a host Unix socket that must be unreachable inside the sandbox (CH-03).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SocketMaskKind {
@@ -387,13 +293,5 @@ mod tests {
         assert!(find_binary_on_path("definitely-missing-cordon-binary").is_none());
         let _ = find_binary_on_path("sh");
         let _ = current_xdg_runtime_dir();
-    }
-
-    #[test]
-    fn apparmor_prefixes_are_empty_or_well_formed() {
-        let prefix = aa_exec_confinement_prefix("ai-agent");
-        assert!(prefix.is_empty() || prefix.first().is_some_and(|value| value == "aa-exec"));
-        let microvm = aa_exec_microvm_confinement_prefix("ai-agent");
-        assert!(microvm.is_empty() || microvm.first().is_some_and(|value| value == "aa-exec"));
     }
 }

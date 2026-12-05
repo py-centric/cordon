@@ -95,7 +95,7 @@ fn microvm_errors_map_to_stable_rfc7807_details() {
 }
 
 #[tokio::test]
-async fn microvm_compile_endpoint_returns_plan_or_422() {
+async fn microvm_compile_endpoint_returns_plan_or_explicit_confinement_failure() {
     let router = build_router(CordonControlPlane::default());
     let Ok(listener) = TcpListener::bind("127.0.0.1:0").await else {
         panic!("Failed to bind ephemeral port");
@@ -126,10 +126,20 @@ async fn microvm_compile_endpoint_returns_plan_or_422() {
     })
     .to_string();
     let ok_resp = common::send_raw(addr, &post(ok_body)).await;
-    assert!(ok_resp.contains("200 OK"), "{ok_resp}");
-    assert!(ok_resp.contains("\"microvm\""));
-    assert!(ok_resp.contains("Gate 3.5: KVM MicroVM (firecracker"));
-    assert!(ok_resp.contains("/snapshot/load") || ok_resp.contains("InstanceStart"));
+    match cordon::sandbox::aa_exec_microvm_confinement_prefix("network-audit") {
+        Ok(_) => {
+            assert!(ok_resp.contains("200 OK"), "{ok_resp}");
+            assert!(ok_resp.contains("\"microvm\""));
+            assert!(ok_resp.contains("Gate 3.5: KVM MicroVM (firecracker"));
+            assert!(ok_resp.contains("/snapshot/load") || ok_resp.contains("InstanceStart"));
+        }
+        Err(CordonError::AppArmorUnavailable(_)) => {
+            assert!(ok_resp.contains("503 Service Unavailable"), "{ok_resp}");
+            assert!(ok_resp.contains("AppArmor confinement could not be verified"));
+            assert!(!ok_resp.contains("/sys/kernel/security"));
+        }
+        Err(error) => panic!("unexpected confinement error: {error}"),
+    }
 
     let native_body = serde_json::json!({
         "profile": "ai-agent", "workspace": ".", "command": ["true"]
@@ -159,7 +169,7 @@ async fn microvm_compile_endpoint_returns_plan_or_422() {
 }
 
 #[tokio::test]
-async fn microvm_live_run_requires_real_images_and_dry_run_remains_available() {
+async fn microvm_live_run_and_dry_run_fail_closed_on_unverified_confinement() {
     let ws = std::env::temp_dir();
     let ws_str = ws.to_string_lossy().into_owned();
     let cli = CordonCli::parse_from([
@@ -201,5 +211,14 @@ async fn microvm_live_run_requires_real_images_and_dry_run_remains_available() {
         "--",
         "true",
     ]);
-    assert!(execute_cli(dry).await.is_ok_and(|code| code == 0));
+    match cordon::sandbox::aa_exec_microvm_confinement_prefix("untrusted-code") {
+        Ok(_) => assert!(execute_cli(dry).await.is_ok_and(|code| code == 0)),
+        Err(CordonError::AppArmorUnavailable(_)) => {
+            let error = execute_cli(dry).await.err().unwrap_or_else(|| {
+                panic!("an unverified AppArmor policy must not produce a dry-run plan")
+            });
+            assert!(error.to_string().contains("refusing degraded launch"));
+        }
+        Err(error) => panic!("unexpected confinement error: {error}"),
+    }
 }

@@ -28,7 +28,10 @@ fn repl_supports_ls_groups_allow_bin_plugins_and_dot_slash_configs() -> Result<(
     assert!(text.contains("Mounted directory group 'xdg-config'"));
     assert!(text.contains("cordon-fish"));
     assert!(text.contains("Executing config './configs/Cordonfile.antigravity'"));
-    assert!(text.contains("[dry-run] bwrap"));
+    assert!(
+        text.contains("[dry-run] bwrap") || text.contains("[dry-run] aa-exec -p"),
+        "dry-run must preserve the launcher chain"
+    );
     Ok(())
 }
 
@@ -80,7 +83,10 @@ fn repl_exercises_all_builtins_and_error_paths() -> Result<()> {
     assert!(text.contains("Profile"));
     assert!(text.contains("untrusted-code"));
     assert!(text.contains("ai-agent"));
-    assert!(text.contains("[dry-run] bwrap"));
+    assert!(
+        text.contains("[dry-run] bwrap") || text.contains("[dry-run] aa-exec -p"),
+        "dry-run must preserve the launcher chain"
+    );
     Ok(())
 }
 
