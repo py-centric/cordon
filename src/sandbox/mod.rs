@@ -1,26 +1,36 @@
 //! Bubblewrap (`bwrap`) 5-gate command compiler and host toolchain doctor.
 
+mod apparmor;
 mod cgroup;
 mod doctor;
 mod env;
+mod gates;
 mod policy;
 mod runtime;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::apparmor::workload_after_confinement;
+pub use self::apparmor::{
+    AGENT_SHELL_APPARMOR_PROFILE, aa_exec_confinement_prefix, aa_exec_microvm_confinement_prefix,
+    apparmor_confinement_target, argv_has_confinement, loaded_apparmor_profile_names,
+    loaded_apparmor_profiles, parse_loaded_apparmor_profiles, plan_has_confinement,
+    rendered_apparmor_profile_name,
+};
 pub use self::cgroup::{
     ALLOW_UNENFORCED_ENV, build_systemd_run_argv, enforce_resource_limits, quota_properties,
 };
 pub use self::doctor::run_doctor_checks;
 pub use self::env::{SANITIZED_LAUNCHER_PATH, sanitized_command};
+pub use self::gates::{
+    AGENT_NETNS, L7_PROXY_ADDR, apply_live_argv, effective_gates_applied, l7_proxy_ready,
+    netns_usable,
+};
 pub(crate) use self::policy::find_binary_on_path;
 pub use self::policy::{
-    AGENT_SHELL_APPARMOR_PROFILE, FORBIDDEN_RW_EXACT_PATHS, FORBIDDEN_RW_HOME_SECRET_SUBTREES,
-    FORBIDDEN_RW_SYSTEM_PATHS, SocketMaskKind, SocketMaskTarget, aa_exec_confinement_prefix,
-    aa_exec_microvm_confinement_prefix, apparmor_confinement_target, current_xdg_runtime_dir,
-    fixed_unix_socket_mask_candidates, is_unsafe_writable_path, loaded_apparmor_profile_names,
-    loaded_apparmor_profiles, parse_loaded_apparmor_profiles, rendered_apparmor_profile_name,
-    resolve_canonical_paths, unix_socket_mask_candidates,
+    FORBIDDEN_RW_EXACT_PATHS, FORBIDDEN_RW_HOME_SECRET_SUBTREES, FORBIDDEN_RW_SYSTEM_PATHS,
+    SocketMaskKind, SocketMaskTarget, current_xdg_runtime_dir, fixed_unix_socket_mask_candidates,
+    is_unsafe_writable_path, resolve_canonical_paths, unix_socket_mask_candidates,
 };
 pub use self::runtime::{
     prepare_live_execution_argv, prepare_live_execution_argv_enforced,
@@ -139,6 +149,8 @@ pub fn compile_launch_plan_with_masks(
         tmpfs_bytes(profile.tmpfs_size_mb),
         "--tmpfs".to_owned(),
         "/dev/shm".to_owned(),
+        "--cap-drop".to_owned(),
+        "ALL".to_owned(),
         "--clearenv".to_owned(),
     ];
 
@@ -238,9 +250,15 @@ pub fn compile_launch_plan_with_masks(
         canonical_ws.as_str().to_owned(),
         "--".to_owned(),
     ]);
+    // Namespace bootstrap needs capabilities that the workload policy denies.
+    // Drop all capabilities, then attach MAC inside the completed sandbox before
+    // any workload code executes. Do not grant sys_admin to the workload policy.
+    let aa_prefix = aa_exec_confinement_prefix(&profile.name)?;
+    bwrap_argv.extend(aa_prefix.iter().cloned());
     bwrap_argv.extend_from_slice(command);
 
-    let (netns_exec_argv, full_argv, gates_applied) = build_gates_and_argv(profile, &bwrap_argv);
+    let (netns_exec_argv, full_argv, gates_applied) =
+        build_gates_and_argv(profile, &bwrap_argv, &aa_prefix);
 
     Ok(SandboxLaunchPlan {
         profile_name: profile.name.clone(),
@@ -265,12 +283,14 @@ pub fn compile_launch_plan_with_masks(
     })
 }
 
+type GateLaunchArgv = (Vec<String>, Vec<String>, Vec<String>);
+
 fn build_gates_and_argv(
     profile: &CordonProfile,
     bwrap_argv: &[String],
-) -> (Vec<String>, Vec<String>, Vec<String>) {
+    aa_prefix: &[String],
+) -> GateLaunchArgv {
     let mut gates_applied = Vec::with_capacity(5);
-    let aa_prefix = aa_exec_confinement_prefix(&profile.name);
     let (netns_exec_argv, full_argv) = match profile.network_mode {
         NetworkMode::Inspected | NetworkMode::AllowlistOnly => {
             gates_applied.push(format!(
@@ -284,21 +304,16 @@ fn build_gates_and_argv(
                 profile.netns_name.clone(),
             ];
             let mut full = netns.clone();
-            full.extend(aa_prefix.iter().cloned());
             full.extend_from_slice(bwrap_argv);
             (netns, full)
         }
         NetworkMode::Direct => {
             gates_applied.push("Gate 1: Host Network Namespace (Direct)".to_owned());
-            let mut full = aa_prefix.clone();
-            full.extend_from_slice(bwrap_argv);
-            (Vec::new(), full)
+            (Vec::new(), bwrap_argv.to_vec())
         }
         NetworkMode::None => {
             gates_applied.push("Gate 1: bwrap --unshare-net (Loopback Airgap)".to_owned());
-            let mut full = aa_prefix.clone();
-            full.extend_from_slice(bwrap_argv);
-            (Vec::new(), full)
+            (Vec::new(), bwrap_argv.to_vec())
         }
     };
 
@@ -308,8 +323,8 @@ fn build_gates_and_argv(
         );
     } else {
         gates_applied.push(format!(
-            "Gate 2: AppArmor 4.0 Mandatory Access Control LSM (attached via {})",
-            aa_prefix.join(" ")
+            "Gate 2: AppArmor 4.0 Mandatory Access Control LSM (workload attached via aa-exec -p {} after namespace setup and capability drop; enforce mode rechecked before exec)",
+            aa_prefix[2]
         ));
     }
     gates_applied.push(format!(

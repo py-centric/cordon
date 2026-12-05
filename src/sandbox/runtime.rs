@@ -1,21 +1,11 @@
 //! Live host execution argv adapter for Bubblewrap (`bwrap`) launch plans.
 
 use std::collections::BTreeSet;
-use std::os::unix::fs::MetadataExt;
 
 use super::SYSTEM_CA_BUNDLE_TARGETS;
-use super::policy::{aa_exec_confinement_prefix, current_xdg_runtime_dir, emit_socket_masks};
+use super::gates::{L7_PROXY_ADDR, l7_proxy_ready, select_netns};
+use super::policy::{current_xdg_runtime_dir, emit_socket_masks};
 use crate::domain::{NetworkMode, SandboxLaunchPlan, WorkloadKind};
-
-fn is_netns_usable(netns_name: &str) -> bool {
-    let is_root = std::fs::metadata("/proc/self").is_ok_and(|m| m.uid() == 0);
-    if !is_root {
-        return false;
-    }
-    let run_path = format!("/run/netns/{netns_name}");
-    let var_run_path = format!("/var/run/netns/{netns_name}");
-    std::fs::File::open(run_path).is_ok() || std::fs::File::open(var_run_path).is_ok()
-}
 
 /// Adapts a compiled [`SandboxLaunchPlan`] for live host execution (`cordon run`, `cordon shell`, `cordon repl`).
 #[must_use]
@@ -39,6 +29,14 @@ pub fn prepare_live_execution_argv_enforced(
     force_offline: bool,
     force_host_net: bool,
 ) -> Result<(Vec<String>, Option<String>), crate::error::CordonError> {
+    // This common live path covers CLI, REPL, and TUI launches.
+    if std::env::var("CORDON_REQUIRE_APPARMOR").is_ok_and(|value| value == "1")
+        && !super::apparmor::plan_has_confinement(plan)
+    {
+        return Err(crate::error::CordonError::InvalidInput(
+            "CORDON_REQUIRE_APPARMOR=1 but no enforce-mode AppArmor profile is attachable; refusing degraded live launch".to_owned(),
+        ));
+    }
     let (argv, notice) = prepare_live_execution_argv(plan, force_offline, force_host_net);
     let (argv, quota_notice) = super::cgroup::enforce_resource_limits(plan, argv)?;
     let combined = match (notice, quota_notice) {
@@ -57,20 +55,19 @@ pub fn prepare_live_execution_argv_with_runtime(
     force_host_net: bool,
     xdg_runtime_dir: Option<&str>,
 ) -> (Vec<String>, Option<String>) {
-    let mut fallback_notice = None;
-    let use_netns = if force_offline || force_host_net || plan.netns_exec_argv.len() < 4 {
-        false
-    } else {
-        let netns_name = &plan.netns_exec_argv[3];
-        if is_netns_usable(netns_name) {
-            true
-        } else {
-            fallback_notice = Some(format!(
-                "netns '{netns_name}' not active or running unprivileged; failing closed to --unshare-net loopback airgap (Gates 3-4 active; Gate 2 attachment depends on a loaded AppArmor profile; pass --host-net for direct host networking or run 'sudo deploy/net/setup-sandbox-net.sh' for Gate 1/5 netns)"
-            ));
-            false
-        }
-    };
+    let (use_netns, mut fallback_notice) = select_netns(plan, force_offline, force_host_net);
+    if use_netns
+        && matches!(
+            plan.network_mode,
+            NetworkMode::Inspected | NetworkMode::AllowlistOnly
+        )
+        && !l7_proxy_ready()
+    {
+        fallback_notice = Some(format!(
+            "netns '{}' is active but the L7 proxy {L7_PROXY_ADDR} is not reachable; Gate 5 inspection is not active; iptables keeps uninspected traffic fail-closed",
+            plan.netns_exec_argv[3]
+        ));
+    }
 
     let ca_env_keys = [
         "SSL_CERT_FILE",
@@ -82,13 +79,12 @@ pub fn prepare_live_execution_argv_with_runtime(
     let mut ca_bundle_present = use_netns;
     let mut filtered_bwrap: Vec<String> = Vec::with_capacity(plan.bwrap_argv.len() + 32);
     let mut seen_null_masks: BTreeSet<String> = BTreeSet::new();
-    let has_home_tmpfs = plan.bwrap_argv.windows(2).any(|w| {
-        w[0] == "--tmpfs"
-            && std::env::var("HOME")
-                .ok()
-                .and_then(|h| std::fs::canonicalize(h).ok())
-                .is_some_and(|ch| ch.to_string_lossy() == w[1])
-    });
+    let canonical_home = std::env::var("HOME")
+        .ok()
+        .and_then(|h| std::fs::canonicalize(h).ok());
+    let has_home_tmpfs = canonical_home
+        .as_ref()
+        .is_some_and(|home| has_home_tmpfs_before_tail(&plan.bwrap_argv, &home.to_string_lossy()));
     let mut idx = 0;
     let raw = &plan.bwrap_argv;
 
@@ -206,6 +202,11 @@ pub fn prepare_live_execution_argv_with_runtime(
             for masked_dir in &plan.masked_dirs {
                 filtered_bwrap.extend(["--tmpfs".to_owned(), masked_dir.clone()]);
             }
+            // The remaining tail is workspace, separator, trusted AppArmor
+            // launcher and workload data. Never reinterpret workload arguments
+            // as mount/env flags, or rediscover and drop the planned MAC guard.
+            filtered_bwrap.extend_from_slice(&raw[idx..]);
+            break;
         }
 
         filtered_bwrap.push(token.clone());
@@ -216,10 +217,20 @@ pub fn prepare_live_execution_argv_with_runtime(
     if use_netns {
         final_argv.extend(plan.netns_exec_argv.clone());
     }
-    final_argv.extend(aa_exec_confinement_prefix(&plan.profile_name));
     final_argv.extend(filtered_bwrap);
 
     (final_argv, fallback_notice)
+}
+
+/// Detects a home tmpfs only among Bubblewrap options, never workload arguments.
+pub(super) fn has_home_tmpfs_before_tail(argv: &[String], home: &str) -> bool {
+    let options_end = argv
+        .iter()
+        .position(|arg| arg == "--chdir")
+        .unwrap_or(argv.len());
+    argv[..options_end]
+        .windows(2)
+        .any(|window| window[0] == "--tmpfs" && window[1] == home)
 }
 
 fn emit_home_secret_and_agent_mounts(

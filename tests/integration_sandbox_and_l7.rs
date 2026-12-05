@@ -10,7 +10,7 @@ use cordon::network::{
     build_mitmproxy_command, build_tshark_command, generate_network_setup_commands,
 };
 use cordon::profiles::{get_profile, list_profiles};
-use cordon::sandbox::compile_launch_plan;
+use cordon::sandbox::{compile_launch_plan, prepare_live_execution_argv};
 
 #[test]
 fn test_six_universal_profiles_catalog() {
@@ -65,6 +65,41 @@ fn test_six_universal_profiles_catalog() {
     }
 
     assert!(get_profile("nonexistent-profile").is_err());
+}
+
+#[test]
+fn ch04_workload_mac_follows_namespace_bootstrap_and_capability_drop() -> anyhow::Result<()> {
+    let profile = get_profile("airgapped")?;
+    let plan = compile_launch_plan(
+        &profile,
+        Path::new("."),
+        &["/bin/true".to_owned()],
+        &[],
+        &[],
+    )?;
+    let (live, _) = prepare_live_execution_argv(&plan, true, false);
+    assert_eq!(live.first().map(String::as_str), Some("bwrap"));
+    let cap_drop = live
+        .windows(2)
+        .position(|w| w[0] == "--cap-drop" && w[1] == "ALL");
+    assert!(
+        cap_drop.is_some(),
+        "drop every capability before workload exec"
+    );
+    if let Some(aa) = live.iter().position(|arg| arg == "aa-exec") {
+        let chdir = live
+            .iter()
+            .position(|arg| arg == "--chdir")
+            .unwrap_or(usize::MAX);
+        assert!(cap_drop.unwrap_or(usize::MAX) < chdir);
+        assert_eq!(
+            aa,
+            chdir + 3,
+            "AppArmor attaches only inside the completed sandbox"
+        );
+        assert_eq!(live[aa - 1], "--");
+    }
+    Ok(())
 }
 
 #[test]

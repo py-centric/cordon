@@ -167,7 +167,7 @@ fn gates_applied_gate2_is_honest() {
     let gate2 = plan.gates_applied.iter().find(|g| g.starts_with("Gate 2"));
     let gate2 = gate2.map(String::as_str).unwrap_or_default();
     assert!(!gate2.is_empty(), "Gate 2 entry must always report status");
-    let attached = plan.full_argv.iter().any(|a| a == "aa-exec");
+    let attached = plan_has_confinement(&plan);
     if attached {
         assert!(
             gate2.contains("aa-exec"),
@@ -264,13 +264,23 @@ fn fixed_socket_masks_cover_container_services_without_runtime_dir() {
 #[test]
 fn doctor_reports_confinement_status() {
     let report = run_doctor_checks();
+    let apparmor_enabled = report
+        .checks
+        .iter()
+        .any(|c| c.name == "kernel_apparmor_lsm" && c.passed);
     assert!(
         report
             .checks
             .iter()
-            .any(|c| c.name == "apparmor_confinement" && !c.required)
+            .any(|c| c.name == "apparmor_confinement" && c.required == apparmor_enabled)
     );
     assert!(report.checks.iter().any(|c| c.name == "apparmor_aa_exec"));
+    for name in ["agent_net_netns", "l7_proxy_ready", "full_five_gate_ready"] {
+        assert!(
+            report.checks.iter().any(|check| check.name == name),
+            "doctor must report {name}"
+        );
+    }
 }
 
 #[test]

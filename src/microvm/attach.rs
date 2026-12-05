@@ -23,6 +23,22 @@ pub fn attach_microvm_plan(
     spec: &MicroVmSpec,
     run_id: &str,
 ) -> Result<(), CordonError> {
+    attach_microvm_plan_with_confinement(
+        plan,
+        profile,
+        spec,
+        run_id,
+        crate::sandbox::aa_exec_microvm_confinement_prefix,
+    )
+}
+
+pub(super) fn attach_microvm_plan_with_confinement(
+    plan: &mut SandboxLaunchPlan,
+    profile: &CordonProfile,
+    spec: &MicroVmSpec,
+    run_id: &str,
+    confinement: impl FnOnce(&str) -> Result<Vec<String>, CordonError>,
+) -> Result<(), CordonError> {
     spec.validate_for_profile(profile)?;
     let Some(chdir_idx) = plan.bwrap_argv.iter().position(|a| a == "--chdir") else {
         return Err(CordonError::InvalidInput(
@@ -35,7 +51,9 @@ pub fn attach_microvm_plan(
             "launch plan tail is not '--chdir <ws> -- <cmd>'".to_owned(),
         ));
     }
-    let command: Vec<String> = plan.bwrap_argv[dash_idx + 1..].to_vec();
+    let aa_prefix = confinement(&plan.profile_name)?;
+    let command =
+        crate::sandbox::workload_after_confinement(&plan.bwrap_argv[dash_idx + 1..]).to_vec();
     let networked = matches!(
         profile.network_mode,
         NetworkMode::Inspected | NetworkMode::AllowlistOnly
@@ -144,12 +162,11 @@ pub fn attach_microvm_plan(
     let mut bwrap = plan.bwrap_argv[..chdir_idx].to_vec();
     bwrap.extend(extra);
     bwrap.extend(plan.bwrap_argv[chdir_idx..=dash_idx].iter().cloned());
+    bwrap.extend(aa_prefix.iter().cloned());
     bwrap.extend(supervisor);
     plan.bwrap_argv = bwrap;
 
-    let aa_prefix = crate::sandbox::aa_exec_microvm_confinement_prefix(&plan.profile_name);
     let mut full = plan.netns_exec_argv.clone();
-    full.extend(aa_prefix.iter().cloned());
     full.extend(plan.bwrap_argv.iter().cloned());
     plan.full_argv = full;
 
@@ -157,8 +174,8 @@ pub fn attach_microvm_plan(
         "Gate 2: AppArmor 4.0 Mandatory Access Control LSM (not applied: aa-exec or a loaded cordon_<slug>_microvm profile unavailable)".to_owned()
     } else {
         format!(
-            "Gate 2: AppArmor 4.0 Mandatory Access Control LSM (attached via {})",
-            aa_prefix.join(" ")
+            "Gate 2: AppArmor 4.0 Mandatory Access Control LSM (supervisor attached via aa-exec -p {} after namespace setup and capability drop; enforce mode rechecked before exec)",
+            aa_prefix[2]
         )
     };
     let mut rewritten_gates = Vec::with_capacity(plan.gates_applied.len() + 1);

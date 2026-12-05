@@ -12,12 +12,14 @@ Use this skill when running, configuring, or troubleshooting workloads inside Py
 - **Zero Em-Dashes (`[INV-TYPOGRAPHY]`)**: Never emit Unicode em-dashes or en-dashes in generated `Cordonfile`, TOML, or documentation.
 
 ## 1. Pre-Flight Host Diagnostics
-Before launching workloads on a new host, inspect the 15-point confinement report:
+Before launching workloads on a new host, inspect the 18-point confinement report:
 ```bash
 cordon --json doctor
 ```
 - If `kernel_apparmor_lsm`, `apparmor_aa_exec`, or `bwrap` fails, stop and print the exact missing package or kernel parameter from `doctor` output.
-- If `agent-net` netns is inactive, note that Cordon fails closed to `--unshare-net` loopback airgap unless `sudo deploy/net/setup-sandbox-net.sh` is run.
+- If `apparmor_confinement` passes with `agent_shell`, the generic fallback is active. Install the per-profile policies with `sudo deploy/apparmor/install-cordon-policies.sh` and verify with `deploy/apparmor/install-cordon-policies.sh --check`.
+- If `agent_net_netns` or `l7_proxy_ready` fails, note that Cordon fails closed to `--unshare-net` loopback airgap. Run `sudo deploy/net/setup-sandbox-net.sh up` and start `cordon-l7.service` for Gate 1/5. `full_five_gate_ready` summarizes both checks.
+- Use `cordon doctor --strict` in CI or production preflight: it exits non-zero unless `full_five_gate_ready` passes.
 
 ## 2. Selecting a Built-in Profile
 Inspect available profiles with `cordon --json profiles`:

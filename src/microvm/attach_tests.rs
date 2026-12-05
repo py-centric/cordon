@@ -19,10 +19,51 @@ fn attached(profile_name: &str, s: &MicroVmSpec) -> (SandboxLaunchPlan, std::pat
     let Ok(mut plan) = compile_launch_plan(&profile, &ws, &cmd, &[], &[]) else {
         panic!()
     };
-    if let Err(e) = attach_microvm_plan(&mut plan, &profile, s, "run-1") {
+    // Test plan layout independently of privileged host policy provisioning.
+    // Real profile detection and failures have dedicated AppArmor regressions.
+    if let Err(e) = super::attach::attach_microvm_plan_with_confinement(
+        &mut plan,
+        &profile,
+        s,
+        "run-1",
+        |name| {
+            Ok(vec![
+                "aa-exec".to_owned(),
+                "-p".to_owned(),
+                format!("cordon_{}_microvm", name.replace('-', "_")),
+                "--".to_owned(),
+            ])
+        },
+    ) {
         panic!("attach failed: {e}");
     }
     (plan, ws)
+}
+
+#[test]
+fn attach_propagates_unverified_confinement() -> anyhow::Result<()> {
+    let ws = workspace_with_git();
+    let profile = get_profile("airgapped")?;
+    let mut plan = compile_launch_plan(&profile, &ws, &["true".to_owned()], &[], &[])?;
+    let s = spec(
+        IsolationBackend::Firecracker,
+        VmDiskMode::EphemeralTmpfs,
+        None,
+    );
+    let result = super::attach::attach_microvm_plan_with_confinement(
+        &mut plan,
+        &profile,
+        &s,
+        "run-1",
+        |_| {
+            Err(CordonError::AppArmorUnavailable(
+                "test transition denied".to_owned(),
+            ))
+        },
+    );
+    assert!(matches!(result, Err(CordonError::AppArmorUnavailable(_))));
+    std::fs::remove_dir_all(ws)?;
+    Ok(())
 }
 
 #[test]

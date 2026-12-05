@@ -22,7 +22,14 @@ Use this skill when modifying sandbox compilation, AppArmor policy rendering, L7
 ## Verification Commands
 Run the dedicated security and hardening suites after any security-sensitive change:
 ```bash
-cargo test --test hardening_paths_and_env --test hardening_isolation_and_plugins --offline
-cargo test --test api_security_auth_headers --test api_security_limits --offline
+CORDON_APPARMOR_TEST_PROFILE=agent_shell cargo test --features test-support \
+  --test hardening_paths_and_env --test hardening_isolation_and_plugins --offline
+CORDON_APPARMOR_TEST_PROFILE=agent_shell cargo test --features test-support \
+  --test api_security_auth_headers --test api_security_limits --offline
 ```
+The `test-support` feature and `CORDON_APPARMOR_TEST_PROFILE` inject a deterministic
+enforce-mode AppArmor target so tests do not depend on whether the host has loaded a
+policy. Never enable `test-support` in a production build. The canonical
+`task test`, `task test:integration`, and `task test:contract` targets already set
+these values.
 If any hardening assertion fails, halt immediately and report the exact failing test and invariant.
