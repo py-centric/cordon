@@ -4,7 +4,10 @@
 > **Open core model in one line:** the engine is AGPL-3.0-only; supported enterprise packages and internal governance docs are proprietary.
 > **Open core licensing.** The Cordon engine is free and open source software under the **GNU Affero General Public License v3 only** (`AGPL-3.0-only`, see [`LICENSE`](LICENSE)). Internal governance/commercial/legal documents, the PyCentric `pc` orchestrator integration, and PyCentric-branded distribution packages (`pycentric-cordon` `.deb`/`.rpm`/tarball/wheel/Flatpak builds) remain proprietary to PyCentric (Pty) Ltd and are **not** covered by the AGPL grant. See [`NOTICE.md`](NOTICE.md) for the full scope map and [`LICENSE-PYCENTRIC.md`](LICENSE-PYCENTRIC.md) for the proprietary terms. "PyCentric", "Cordon", and `pycentric-cordon` are trade marks of PyCentric (Pty) Ltd; no trade mark rights are granted.
 
-**Security-tool evaluators:** Cordon blocks pre-sandbox interpreter hijacking, unsafe root/`$HOME` read-write mounts, in-workspace `.git` hook tampering, and secret or mutating-verb egress to package registries (details in Key Security Invariants below). Run `cordon doctor` (15-point host attestation report; machine-readable via `cordon --json doctor` or `GET /api/v1/doctor`) and read the [Security Threat Model & Disclosure Policy (`SECURITY.md`)](SECURITY.md).
+> [!IMPORTANT]
+> **Host validation status: CachyOS only.** The full host deployment path (system-wide install, AppArmor policy loading, `agent-net` provisioning, and `cordon-l7.service`) has only been tested on **CachyOS**. Other Linux distributions are unverified and should be treated as experimental until they pass `cordon doctor --strict` and an end-to-end allowed/blocked L7 request test.
+
+**Security-tool evaluators:** Cordon blocks pre-sandbox interpreter hijacking, unsafe root/`$HOME` read-write mounts, in-workspace `.git` hook tampering, and secret or mutating-verb egress to package registries (details in Key Security Invariants below). Run `cordon doctor` (18-point host attestation report; machine-readable via `cordon --json doctor` or `GET /api/v1/doctor`) and read the [Security Threat Model & Disclosure Policy (`SECURITY.md`)](SECURITY.md).
 
 **Cordon: zero-unsafe Rust Linux execution sandbox with a reproducible Cordonfile engine and L3-L7 network inspection (netns, AppArmor, bubblewrap, L7 egress policy, PCAP). AGPL-3.0-only.**  
 *Engineered and Governed by PyCentric (`ADR-L0-SEC-02` | [Operations & Workload Guide](docs/OPERATIONS_AND_WORKLOAD_GUIDE.md))*
@@ -209,7 +212,47 @@ Built-ins: `dark`, `light`, `high-contrast`, `monochrome`, `terminal`, `nord`, `
 Live launches apply memory, CPU and PID limits through `systemd-run --scope`:
 `MemoryMax` (plus `MemorySwapMax=0`), `CPUQuota`, and `TasksMax`. `/tmp`, `/var/tmp` and `/dev/shm` are sized with Bubblewrap `--size`. Profiles define defaults, and Cordonfiles/TOML may override `memory_limit_mb`, `cpu_quota_percent`, and `pids_max`.
 
-Quotas fail closed when `systemd-run` is unavailable. Set `CORDON_ALLOW_UNENFORCED_QUOTAS=1` only on a deliberately degraded host. Use `CORDON_REQUIRE_APPARMOR=1` to additionally refuse launches without an enforce-mode AppArmor profile.
+Quotas fail closed when `systemd-run` is unavailable. Set `CORDON_ALLOW_UNENFORCED_QUOTAS=1` only on a deliberately degraded host. AppArmor-enabled hosts refuse launches without a verified enforce-mode profile. `CORDON_REQUIRE_APPARMOR=1` also requires AppArmor on hosts where the LSM is disabled or absent.
+
+AppArmor discovery preserves kernel profile-list errors instead of treating them as
+an empty list. If securityfs denies access, Cordon probes the rendered policy and
+then `agent_shell` using a harmless `aa-exec` transition, accepting only the exact
+`<profile> (enforce)` process label. Unverifiable transitions fail closed with an
+explicit diagnostic (HTTP 503 for API callers). Bubblewrap creates the namespaces,
+applies filesystem isolation, and drops all capabilities before running `aa-exec`
+inside the sandbox. The workload policy retains its `sys_admin` denial rather than
+granting bootstrap privileges to the workload. A launcher guard checks enforce mode
+immediately before workload execution; runtime adaptation preserves that guard.
+MicroVMs require their dedicated `cordon_<slug>_microvm` policy;
+they never fall back to `agent_shell`. `cordon --json doctor` reports the profile
+list permission error separately from a real offline Bubblewrap confinement probe.
+On AppArmor-enabled hosts, failed utility or confinement checks make doctor unhealthy.
+
+Install the per-profile policies so Cordon uses `cordon_<slug>` instead of the
+generic `agent_shell` fallback. The installer renders, syntax-checks, and loads
+all six native policies, with optional MicroVM variants:
+
+```bash
+# Preview without root
+deploy/apparmor/install-cordon-policies.sh --dry-run
+
+# Load the six native policies
+sudo deploy/apparmor/install-cordon-policies.sh
+
+# Also load cordon_<slug>_microvm variants
+sudo deploy/apparmor/install-cordon-policies.sh --microvm
+
+# Verify every selected policy is loaded in enforce mode
+deploy/apparmor/install-cordon-policies.sh --check
+```
+
+`cordon doctor` now reports `agent_net_netns`, `l7_proxy_ready`, and
+`full_five_gate_ready`. The first two are non-required capability checks: when
+they fail, inspected and allowlist profiles fail closed to `--unshare-net`
+instead of claiming Gate 1 or Gate 5. Dry-run attestation uses the effective
+gates, not the requested gates. `cordon doctor --strict` exits non-zero unless
+`full_five_gate_ready` passes, which is the correct gate for CI and production
+preflight checks.
 
 ### 4.5 Optional Gate 3.5: KVM MicroVM Isolation
 
@@ -352,7 +395,7 @@ The client keeps one refresh in flight, backs off after consecutive failures, di
 | `GET` | `/openapi.json` | Machine-readable OpenAPI 3.1.0 specification for all Control Plane routes and RFC 7807 error schemas |
 | `GET` | `/api/v1/profiles` | List all 6 universal workload profiles |
 | `GET` | `/api/v1/templates` | List all built-in reproducible `Cordonfile` / `Cordonfile.toml` starter templates |
-| `GET` | `/api/v1/doctor` | 15-point host kernel LSM, sandbox binary, and live gate-confinement diagnostic report (7 toolchain binaries + `kernel_apparmor_lsm` + `apparmor_aa_exec` + `apparmor_confinement` + `kernel_tiocsti_disabled` + non-required MicroVM readiness: `kvm_device_accessible`, `tun_device_accessible`, `microvm_vmm_binaries`, `btrfs_reflink_support`) |
+| `GET` | `/api/v1/doctor` | 18-point host kernel LSM, sandbox binary, live gate-confinement, netns, L7, and MicroVM diagnostic report (7 toolchain binaries + `kernel_apparmor_lsm` + `apparmor_aa_exec` + `apparmor_confinement` + `agent_net_netns` + `l7_proxy_ready` + `full_five_gate_ready` + `kernel_tiocsti_disabled` + non-required MicroVM readiness: `kvm_device_accessible`, `tun_device_accessible`, `microvm_vmm_binaries`, `btrfs_reflink_support`) |
 | `GET` | `/api/v1/apparmor/{profile}` | Render AppArmor 4.0 MAC policy for `{profile}` |
 | `GET` | `/api/v1/network/{profile}` | Render `ip netns` and `iptables` commands for `{profile}` |
 | `GET` | `/api/v1/events?limit=50` | Retrieve recent structured audit telemetry events |
@@ -387,4 +430,3 @@ The client keeps one refresh in flight, backs off after consecutive failures, di
 - **Quality & Coverage Gates**: CI enforces `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check`, and `scripts/verify-coverage.sh` (`>= 90%` lines and `>= 88%` regions).
 - **Git Hooks (`prek`)**: [`.pre-commit-config.yaml`](.pre-commit-config.yaml) configures `prek` with `pre-commit` checks (formatting, clippy, unit tests, typography, bundle lint, shell syntax, `<= 400`-line file cap) and `pre-push` checks (full test suite, dynamic debug/overflow analysis, `>= 90%` line & `>= 88%` region/branch coverage via [`scripts/verify-coverage.sh`](scripts/verify-coverage.sh), `cargo deny`, and `cargo audit`). Install with `prek install --install-hooks`.
 - **E2E & Load Contracts**: [`tests/tea/cordon_api.tea`](tests/tea/cordon_api.tea) (with [`tests/tea/sut.yaml`](tests/tea/sut.yaml)) verifies HTTP endpoints and RFC 7807 errors via Tea; [`tests/pummel/cordon_load.yaml`](tests/pummel/cordon_load.yaml) defines the Pummel/Goose load SLA (`p95 <= 200ms`, `p99 <= 500ms`, `0%` 5xx).
-
