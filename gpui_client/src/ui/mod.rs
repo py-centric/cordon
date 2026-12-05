@@ -11,6 +11,7 @@ mod keyboard;
 mod panels;
 mod panels_assets;
 mod panels_catalog;
+mod panels_connection;
 mod panels_features;
 mod render;
 mod state;

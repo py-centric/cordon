@@ -66,6 +66,7 @@ const EN: &[(&str, &str)] = &[
         "5-Gate Kernel Sandbox & L3-L7 Network Inspection",
     ),
     ("nav.profiles", "Profiles"),
+    ("nav.connection", "Connection"),
     ("nav.plan", "Plan"),
     ("nav.status", "Status"),
     ("nav.logs", "Logs"),

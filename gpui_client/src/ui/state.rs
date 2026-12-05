@@ -5,6 +5,7 @@ use crate::api::Profile;
 use crate::i18n::tr;
 
 use crate::model::{BACKENDS, CONFIG_FORMATS, DISK_MODES, SandboxRecord};
+use serde_json::Value;
 
 use super::{CordonApp, Field, PanelTab};
 
@@ -36,6 +37,28 @@ impl CordonApp {
     /// Backoff for the polling loop after consecutive refresh failures.
     pub(crate) fn poll_delay(&self) -> Duration {
         poll_delay_for(self.poll_failures)
+    }
+
+    /// Redacted support report suitable for copying into an issue.
+    pub(crate) fn diagnostics(&self) -> String {
+        format!(
+            "Cordon GPUI {}\nAPI base: {}\nAuthentication: {}\nServer version: {}\nHealth: {}\nReadiness: {}\nSelected sandbox: {}\nActive tab: {}\nPoll failures: {}\nLast refresh: {}s ago\nLast error: {}",
+            env!("CARGO_PKG_VERSION"),
+            self.api.base(),
+            if self.api.has_token() {
+                "bearer token"
+            } else {
+                "none"
+            },
+            status_field(&self.health, "version"),
+            status_field(&self.health, "status"),
+            status_field(&self.readiness, "status"),
+            self.selected_id.as_deref().unwrap_or("none"),
+            self.tab.key(),
+            self.poll_failures,
+            self.last_refresh.elapsed().as_secs(),
+            self.error.as_deref().unwrap_or("none"),
+        )
     }
 
     /// Localized theme label.
@@ -124,6 +147,15 @@ fn filter_sandboxes(sandboxes: &[SandboxRecord], search: &str) -> Vec<SandboxRec
         .collect()
 }
 
+fn status_field(value: &Option<Value>, key: &str) -> String {
+    value
+        .as_ref()
+        .and_then(|value| value.get(key))
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .to_owned()
+}
+
 fn tab_after(current: PanelTab, delta: isize) -> PanelTab {
     let tabs = PanelTab::ALL;
     let index = tabs.iter().position(|tab| *tab == current).unwrap_or(0) as isize;
@@ -175,8 +207,9 @@ mod tests {
     #[test]
     fn tabs_wrap_in_both_directions() {
         assert_eq!(tab_after(PanelTab::Plan, 1), PanelTab::Status);
-        assert_eq!(tab_after(PanelTab::Plan, -1), PanelTab::Profiles);
-        assert_eq!(tab_after(PanelTab::Profiles, 1), PanelTab::Plan);
+        assert_eq!(tab_after(PanelTab::Plan, -1), PanelTab::Connection);
+        assert_eq!(tab_after(PanelTab::Profiles, 1), PanelTab::Connection);
+        assert_eq!(tab_after(PanelTab::Connection, 1), PanelTab::Plan);
     }
 
     #[test]

@@ -175,11 +175,13 @@ pub enum PanelTab {
     Simulator,
     /// Profile catalog.
     Profiles,
+    /// Connection and diagnostics.
+    Connection,
 }
 
 impl PanelTab {
     /// All tabs.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Plan,
         Self::Status,
         Self::Logs,
@@ -192,6 +194,7 @@ impl PanelTab {
         Self::Gates,
         Self::Simulator,
         Self::Profiles,
+        Self::Connection,
     ];
 
     /// Translation key.
@@ -209,6 +212,7 @@ impl PanelTab {
             Self::Gates => "nav.gates",
             Self::Simulator => "nav.simulator",
             Self::Profiles => "nav.profiles",
+            Self::Connection => "nav.connection",
         }
     }
 }
