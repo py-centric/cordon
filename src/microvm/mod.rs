@@ -172,7 +172,7 @@ fn compile_qemu(
     push_words(
         &mut argv,
         &format!(
-            "qemu-system-x86_64 -M microvm,x-option-roms=off,pit=off,pic=off,isa-serial=on,rtc=off -enable-kvm -cpu host -smp {smp} -m {mem} -nodefaults -no-user-config -nographic -no-reboot"
+            "qemu-system-x86_64 -M microvm,pit=off,pic=off,isa-serial=on,rtc=off -enable-kvm -cpu host -smp {smp} -m {mem} -no-user-config -vga none -nographic -monitor none -no-reboot"
         ),
     );
     argv.extend([

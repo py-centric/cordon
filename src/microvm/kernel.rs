@@ -23,8 +23,13 @@ pub(super) fn kernel_cmdline(spec: &MicroVmSpec, console: &str, control: &str) -
     } else {
         GUEST_INIT_PATH.to_owned()
     };
+    let quiet = if std::env::var_os("CORDON_VM_VERBOSE").is_some() {
+        ""
+    } else {
+        " quiet loglevel=0"
+    };
     format!(
-        "console={console} quiet loglevel=0 reboot=k panic=-1 {root} init={init} cordon.disk_mode={} cordon.ctl={control}",
+        "console={console}{quiet} reboot=k panic=-1 {root} init={init} cordon.disk_mode={} cordon.ctl={control}",
         spec.disk_mode().as_str()
     )
 }
