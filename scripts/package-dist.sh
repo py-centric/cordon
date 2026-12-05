@@ -226,12 +226,25 @@ install_gui() {
     local dest_home="${USER_INSTALL_ROOT:-${HOME}}"
     local user_bin="${dest_home}/.local/bin"
     local applications="${dest_home}/.local/share/applications"
+    local icons="${dest_home}/.local/share/icons/hicolor/scalable/apps"
     echo "[cordon-package] Building the GPUI workbench..."
     (cd "${ROOT_DIR}/gpui_client" && cargo build --release --offline --locked)
-    mkdir -p "${user_bin}" "${applications}"
+    mkdir -p "${user_bin}" "${applications}" "${icons}"
     install -m 0755 "${ROOT_DIR}/gpui_client/target/release/cordon-gpui-client" "${user_bin}/cordon-gpui-client"
     install -m 0644 "${ROOT_DIR}/packaging/desktop/cordon-workbench.desktop" "${applications}/cordon-workbench.desktop"
-    echo "[cordon-install] Installed ${user_bin}/cordon-gpui-client and the desktop entry."
+    install -m 0644 "${ROOT_DIR}/packaging/desktop/cordon.svg" "${icons}/cordon.svg"
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "${applications}" >/dev/null 2>&1 || true
+    fi
+    echo "[cordon-install] Installed ${user_bin}/cordon-gpui-client, the desktop entry, and the icon."
+}
+
+uninstall_gui() {
+    local dest_home="${USER_INSTALL_ROOT:-${HOME}}"
+    rm -f "${dest_home}/.local/bin/cordon-gpui-client"
+    rm -f "${dest_home}/.local/share/applications/cordon-workbench.desktop"
+    rm -f "${dest_home}/.local/share/icons/hicolor/scalable/apps/cordon.svg"
+    echo "[cordon-uninstall] Removed the GPUI workbench binary, desktop entry, and icon."
 }
 
 install_user() {
@@ -280,13 +293,16 @@ case "${MODE}" in
     gui)
         install_gui
         ;;
+    gui-uninstall)
+        uninstall_gui
+        ;;
     all)
         build_tarball
         build_deb
         write_checksums
         ;;
     *)
-        echo "Usage: $0 {tarball|deb|completions|install-user|gui|all}" >&2
+        echo "Usage: $0 {tarball|deb|completions|install-user|gui|gui-uninstall|all}" >&2
         exit 2
         ;;
 esac
