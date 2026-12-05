@@ -2,6 +2,52 @@
 
 pub(super) const AF: &[(&str, &str)] = &[
     ("app.title", "Cordon Beheerplatform"),
+    ("nav.connection", "Verbinding"),
+    ("status.connecting", "Koppel tans aan die beheerplatform..."),
+    ("status.select_save", "Kies 'n sandbox voordat jy stoor."),
+    ("status.select_run", "Kies 'n sandbox voordat jy hardloop."),
+    (
+        "status.select_delete",
+        "Kies 'n sandbox voordat jy verwyder.",
+    ),
+    (
+        "status.select_compile",
+        "Kies 'n sandbox voordat jy saamstel.",
+    ),
+    ("status.select_stop", "Kies 'n sandbox voordat jy stop."),
+    (
+        "status.select_snapshot",
+        "Kies 'n sandbox voordat jy 'n momentopname skep.",
+    ),
+    (
+        "status.snapshot_name_required",
+        "Voer 'n momentopname-naam in die MicroVM-vorm in.",
+    ),
+    (
+        "status.save_before_run",
+        "Stoor veranderinge voordat jy hardloop.",
+    ),
+    (
+        "status.sandbox_missing",
+        "Sandbox '{}' bestaan nie meer nie.",
+    ),
+    ("connection.title", "Verbinding en Diagnostiek"),
+    ("connection.base", "API-basis"),
+    ("connection.auth", "Verifikasie"),
+    ("connection.auth_token", "Draer-token"),
+    ("connection.auth_none", "Geen token"),
+    ("connection.version", "Bedienerweergawe"),
+    ("connection.health", "Gesondheid"),
+    ("connection.readiness", "Gereedheid"),
+    ("connection.last_refresh", "Laas verfris"),
+    ("connection.failures", "Pollingsfoute"),
+    ("connection.test", "Toets verbinding"),
+    ("connection.copy", "Kopieer diagnostiek"),
+    (
+        "connection.copied",
+        "Diagnostiek na die knipbord gekopieer.",
+    ),
+    ("connection.unknown", "onbekend"),
     ("status.refreshing", "verfris..."),
     (
         "status.refresh_in_progress",
@@ -116,6 +162,49 @@ pub(super) const AF: &[(&str, &str)] = &[
 
 pub(super) const ZU: &[(&str, &str)] = &[
     ("app.title", "Isistimu Yokulawula ye-Cordon"),
+    ("nav.connection", "Ukuxhumana"),
+    ("status.connecting", "Ixhumeka ku-control plane..."),
+    ("status.select_save", "Khetha isandbox ngaphambi kokugcina."),
+    ("status.select_run", "Khetha isandbox ngaphambi kokugijima."),
+    (
+        "status.select_delete",
+        "Khetha isandbox ngaphambi kokususa.",
+    ),
+    (
+        "status.select_compile",
+        "Khetha isandbox ngaphambi kokuhlanganisa.",
+    ),
+    ("status.select_stop", "Khetha isandbox ngaphambi kokumisa."),
+    (
+        "status.select_snapshot",
+        "Khetha isandbox ngaphambi kokudala isithombe sesikhashana.",
+    ),
+    (
+        "status.snapshot_name_required",
+        "Faka igama lesithombe sesikhashana efomini le-MicroVM.",
+    ),
+    (
+        "status.save_before_run",
+        "Gcina izinguquko ngaphambi kokugijima.",
+    ),
+    ("status.sandbox_missing", "Isandbox '{}' ayisekho."),
+    ("connection.title", "Ukuxhumana Nokuxilonga"),
+    ("connection.base", "Isisekelo se-API"),
+    ("connection.auth", "Ukuqinisekisa"),
+    ("connection.auth_token", "Ithokheni ye-Bearer"),
+    ("connection.auth_none", "Ayikho ithokheni"),
+    ("connection.version", "Inguqulo yeseva"),
+    ("connection.health", "Impilo"),
+    ("connection.readiness", "Ukulungela"),
+    ("connection.last_refresh", "Ukuhlaziya kokugcina"),
+    ("connection.failures", "Amaphutha okuhlola"),
+    ("connection.test", "Hlola ukuxhumana"),
+    ("connection.copy", "Kopisha ukuxilonga"),
+    (
+        "connection.copied",
+        "Ukuxilonga kukopishelwe kubhodi lokunamathisela.",
+    ),
+    ("connection.unknown", "akwaziwa"),
     ("status.refreshing", "iyahlaziya..."),
     ("status.refresh_in_progress", "Ukuhlaziya kusaqhubeka."),
     ("status.operation_in_progress", "Umsebenzi usaqhubeka."),

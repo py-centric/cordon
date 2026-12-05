@@ -11,12 +11,12 @@ impl CordonApp {
     /// Creates a snapshot using the form's snapshot name.
     pub(crate) fn create_snapshot(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.selected_id.clone() else {
-            self.error = Some("Select a sandbox before creating a snapshot.".to_owned());
+            self.error = Some(self.t("status.select_snapshot").to_owned());
             return;
         };
         let name = self.text(Field::VmSnapshot);
         if name.trim().is_empty() {
-            self.error = Some("Enter a snapshot name in the MicroVM form.".to_owned());
+            self.error = Some(self.t("status.snapshot_name_required").to_owned());
             return;
         }
         self.spawn_action(
@@ -63,7 +63,7 @@ impl CordonApp {
             .find(|record| record.id == id)
             .cloned()
         else {
-            self.error = Some(format!("Sandbox '{id}' no longer exists."));
+            self.error = Some(self.t("status.sandbox_missing").replace("{}", id));
             return;
         };
         let form = SandboxForm::from_record(&record);

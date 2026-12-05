@@ -116,7 +116,7 @@ impl CordonApp {
             selected_id: None,
             active_field: Field::Name,
             focus: cx.focus_handle(),
-            status: "Connecting to the control plane...".to_owned(),
+            status: crate::i18n::tr(Locale::En, "status.connecting").to_owned(),
             error: None,
             busy: false,
             refreshing: false,
