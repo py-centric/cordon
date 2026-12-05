@@ -132,7 +132,10 @@ impl CordonApp {
                 return;
             }
             "space" => self.active_editor_mut().insert(" "),
-            key if key.chars().count() == 1 => self.active_editor_mut().insert(key),
+            key if key.chars().count() == 1 => {
+                let text = event.keystroke.key_char.as_deref().unwrap_or(key);
+                self.active_editor_mut().insert(text);
+            }
             _ => {}
         }
         self.sync_form();
