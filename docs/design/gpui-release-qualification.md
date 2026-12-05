@@ -1,0 +1,60 @@
+# GPUI Desktop Release Qualification
+
+**Applies to**: `gpui_client/` native desktop workbench
+**Release scope**: Linux x86_64, X11 and Wayland
+**Status**: code-level gates pass; live snapshot restore and QEMU guest boot remain unqualified
+
+## 1. Verified in this environment
+
+- Formatting, strict clippy, unit tests, and interaction tests for the GPUI crate.
+- GPUI coverage above the 85% line and 75% region floors.
+- Host coverage above the 90% line and 88% region floors.
+- Package build, temporary-prefix install, desktop entry, icon, checksum, and uninstall checks.
+- Ten-second desktop soak with the workbench connected to a local control plane.
+- Live Firecracker boot with the bundled kernel and rootfs, including workload exit propagation.
+- QEMU plan reaches kernel boot after removing `-nodefaults` and `x-option-roms=off`.
+- Firecracker snapshot API ordering is unit-tested: pause `/vm`, then `PUT /snapshot/create`.
+
+## 2. Release blockers
+
+### Live Firecracker snapshot create and restore
+
+`/var/lib/cordon/snapshots` was not present or writable in the qualification environment, and the privileged provisioning step was deferred. Snapshot creation, restore planning, deletion, and the pause-before-create sequence are implemented and unit-tested, but a real create, restore, workload run, and cleanup cycle has not been demonstrated.
+
+Provision the directory and run the live cycle before claiming snapshot support in a release:
+
+```bash
+sudo install -d -o "$USER" -g "$(id -gn)" -m 0750 \
+  /var/lib/cordon /var/lib/cordon/snapshots
+```
+
+### QEMU guest rootfs
+
+The available Alpine and CachyOS kernels boot under `-M microvm` but do not have the required block, filesystem, and console drivers built in, so the guest cannot mount the Cordon rootfs. QEMU remains experimental in the workbench and must not be advertised as production-qualified.
+
+A QEMU-qualified kernel needs at least:
+
+- `CONFIG_VIRTIO_MMIO=y`
+- `CONFIG_VIRTIO_BLK=y`
+- `CONFIG_VIRTIO_CONSOLE=y`
+- `CONFIG_EXT4_FS=y`
+- `CONFIG_SERIAL_8250=y` and `CONFIG_SERIAL_8250_CONSOLE=y`
+- `CONFIG_DEVTMPFS=y`, `CONFIG_PROC_FS=y`, `CONFIG_SYSFS=y`, and `CONFIG_TMPFS=y`
+
+Set `CORDON_VM_VERBOSE=1` on the control plane to expose kernel boot logs while qualifying a kernel.
+
+## 3. Qualified operator surface
+
+- Sandbox CRUD, quotas, Cordonfile preview, compile, run, stop, logs, Doctor, events, metrics, templates, profiles, gates, and the L7 simulator.
+- Connection status, server version, health and readiness, refresh backoff, and redacted diagnostics.
+- Light, dark, and high-contrast palettes derived from `tokens/design-tokens.json`.
+- `en`, `af`, and `zu` locale switching with English fallback.
+- Grapheme-aware editing and composed-character input.
+- Linux desktop packaging with icon, checksum, and uninstall path.
+
+## 4. Out of scope for this release
+
+- macOS and Windows qualification.
+- Persistent OS-keyring credentials. Tokens stay in memory for the session or load from an explicit token file.
+- QEMU production support.
+- Firecracker snapshot restore production support until the live cycle above passes.
