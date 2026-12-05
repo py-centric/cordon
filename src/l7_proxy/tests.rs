@@ -292,3 +292,19 @@ async fn l7_proxy_from_policy_file_and_undecodable_body_fail_closed() {
     tokio::task::yield_now().await;
     srv.abort();
 }
+#[tokio::test]
+async fn bind_failure_reports_the_underlying_socket_error() -> anyhow::Result<()> {
+    let occupied = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let address = occupied.local_addr()?;
+    let result = run_l7_proxy_server(address, None).await;
+    let Err(error) = result else {
+        panic!("binding an occupied socket must fail");
+    };
+    let message = error.to_string();
+    assert!(message.contains(&format!("failed to bind Gate 4 L7 proxy on {address}")));
+    assert!(
+        message.contains("os error"),
+        "underlying errno must not be hidden: {message}"
+    );
+    Ok(())
+}

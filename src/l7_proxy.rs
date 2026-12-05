@@ -323,7 +323,9 @@ pub async fn run_l7_proxy_server(
     let router = build_l7_proxy_router(state);
     let listener = tokio::net::TcpListener::bind(listen_addr)
         .await
-        .with_context(|| format!("failed to bind Gate 4 L7 proxy on {listen_addr}"))?;
+        .map_err(|error| {
+            anyhow::anyhow!("failed to bind Gate 4 L7 proxy on {listen_addr}: {error}")
+        })?;
     axum::serve(listener, router)
         .await
         .context("Gate 4 L7 proxy server terminated with error")
