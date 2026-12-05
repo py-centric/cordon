@@ -7,7 +7,7 @@ Native desktop client for the Cordon control plane, built with `gpui-ce`.
 - List, create, edit, delete, compile, run, and stop persisted sandbox definitions.
 - Full MicroVM form: backend, vCPUs, memory, disk mode, kernel image, rootfs image, snapshot name, and disk/network rate limits.
 - Explicit clear controls for quotas, Cordonfile content, and the MicroVM block, so updates never silently keep stale state.
-- Reusable text editor with cursor movement, selection, copy/paste, cut, undo, Home/End, and multiline Cordonfile editing.
+- Reusable text editor with grapheme-aware cursor movement, composed-character input, selection, copy/paste, cut, undo, Home/End, and multiline Cordonfile editing.
 - Profile, backend, disk-mode, config-format, image, and snapshot pickers.
 - Five-gate explainer, L7 policy simulator with presets, and arbitrary Cordonfile launch-plan preview.
 - Light, dark, and high-contrast themes plus `en`, `af`, and `zu` locale switching.
@@ -22,6 +22,7 @@ Native desktop client for the Cordon control plane, built with `gpui-ce`.
 - Refuses to send a bearer token over plain HTTP to a non-loopback host.
 - RFC 7807 problem details with trace IDs, bounded response sizes, path-segment encoding, and `Idempotency-Key` on mutations.
 - Connection panel with base URL, auth mode, server version, health/readiness, poll state, a test action, and redacted diagnostics copied to the clipboard.
+- Branded desktop icon, checksum verification, a temporary-prefix package check, an uninstall path, and an opt-in RSS soak harness.
 
 ## Run
 
@@ -32,9 +33,15 @@ cordon serve --host 127.0.0.1 --port 8095
 # Terminal 2: launch the workbench
 CORDON_API_URL=http://127.0.0.1:8095 cargo run --offline
 
-# Or build and install the desktop binary and launcher
+# Or build and install the desktop binary, launcher, and icon
 task gui:build
 bash scripts/package-dist.sh gui
+
+# Verify the package into a temporary prefix
+task gui:package
+
+# Opt-in desktop soak (needs DISPLAY or WAYLAND_DISPLAY)
+task gui:soak
 ```
 
 The client stores nothing locally. Sandbox definitions, jobs, and snapshots live in the control plane. Flutter remains the mobile, tablet, and web companion client; GPUI is the desktop operations console. Live MicroVM launch requires the host KVM, VMM, kernel, rootfs, and snapshot prerequisites described in the main README.

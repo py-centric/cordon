@@ -323,9 +323,13 @@ cordon serve --host 127.0.0.1 --port 8095
 # Terminal 2
 CORDON_API_URL=http://127.0.0.1:8095 task gui:run
 
-# Build and install the desktop binary and launcher
+# Build and install the desktop binary, launcher, and icon
 task gui:build
 bash scripts/package-dist.sh gui
+
+# Verify the package and run the opt-in desktop soak
+task gui:package
+task gui:soak
 
 # GPUI actions, state, API, form, editor, and theme coverage gate
 task gui:coverage

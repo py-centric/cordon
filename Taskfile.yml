@@ -331,6 +331,16 @@ tasks:
     cmds:
       - bash scripts/verify-gpui-coverage.sh
 
+  gui:package:
+    desc: 'Build and verify the GPUI desktop package, checksum, and uninstall path'
+    cmds:
+      - bash scripts/check-gpui-package.sh
+
+  gui:soak:
+    desc: 'Run the GPUI workbench against a local control plane and check RSS (needs a display)'
+    cmds:
+      - bash scripts/gpui-soak.sh
+
   ci:
     desc: 'Full deterministic ADR-L0-DX-07 CI pipeline'
     cmds:
@@ -340,6 +350,7 @@ tasks:
       - task: gui:lint
       - task: gui:test
       - task: gui:coverage
+      - task: gui:package
       - task: test:coverage
       - bash scripts/check-file-size.sh
       - task: deploy:preflight
