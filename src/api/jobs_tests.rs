@@ -67,6 +67,44 @@ fn launch_builds_a_config_file_with_quota_and_microvm_fields() {
 }
 
 #[test]
+fn config_extension_matches_the_stored_format() {
+    let dir = std::env::temp_dir();
+    let mut record = record(&dir);
+    assert_eq!(config_extension(&record), "toml");
+    record.config_content = Some("FROM ai-agent".to_owned());
+    record.config_format = Some("cordonfile".to_owned());
+    assert_eq!(config_extension(&record), "cordonfile");
+    record.config_format = Some("json".to_owned());
+    assert_eq!(config_extension(&record), "json");
+    record.config_format = Some("toml".to_owned());
+    assert_eq!(config_extension(&record), "toml");
+}
+
+#[test]
+fn stored_config_does_not_override_its_own_command() {
+    let dir = std::env::temp_dir().join(format!("cordon-job-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    let mut record = record(&dir);
+    record.config_content = Some("FROM ai-agent\nCMD [\"/bin/echo\", \"from-config\"]".to_owned());
+    record.config_format = Some("cordonfile".to_owned());
+    record.command = vec!["/bin/false".to_owned()];
+    let (command, path) = build_launch(&record, None).unwrap_or_else(|e| panic!("launch: {e}"));
+    let args: Vec<String> = command
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(args.last().map(String::as_str), Some("--"));
+    assert!(!args.iter().any(|arg| arg == "/bin/false"));
+    let path = path.unwrap_or_else(|| panic!("config path"));
+    assert_eq!(
+        path.extension().and_then(std::ffi::OsStr::to_str),
+        Some("cordonfile")
+    );
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn job_lifecycle_captures_logs_and_reports_failure() {
     let dir = std::env::temp_dir().join(format!("cordon-job-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
