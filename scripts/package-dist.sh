@@ -117,8 +117,11 @@ if ! getent passwd cordon >/dev/null 2>&1; then
 fi
 
 echo "[cordon-install] Creating MicroVM image and snapshot directories..."
-install -d -o cordon -g cordon -m 0750 \
-    /var/lib/cordon /var/lib/cordon/kernels /var/lib/cordon/images /var/lib/cordon/snapshots
+# Image roots must be readable by the user launching the CLI. Snapshots remain
+# private to the cordon service account.
+install -d -o cordon -g cordon -m 0755 \
+    /var/lib/cordon /var/lib/cordon/kernels /var/lib/cordon/images
+install -d -o cordon -g cordon -m 0750 /var/lib/cordon/snapshots
 
 echo "[cordon-install] Installing network, AppArmor, MicroVM, sudoers, and systemd assets..."
 install -d "${PREFIX}/lib/cordon" "${SYSCONFDIR}/apparmor.d" "${SYSCONFDIR}/systemd/system"

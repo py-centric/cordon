@@ -79,6 +79,7 @@ pub fn prepare_live_execution_argv_with_runtime(
     let mut ca_bundle_present = use_netns;
     let mut filtered_bwrap: Vec<String> = Vec::with_capacity(plan.bwrap_argv.len() + 32);
     let mut seen_null_masks: BTreeSet<String> = BTreeSet::new();
+    let mut dropped_microvm_image: Option<String> = None;
     let canonical_home = std::env::var("HOME")
         .ok()
         .and_then(|h| std::fs::canonicalize(h).ok());
@@ -152,6 +153,8 @@ pub fn prepare_live_execution_argv_with_runtime(
                     canon_src.to_string_lossy().into_owned(),
                     canon_dst.to_string_lossy().into_owned(),
                 ]);
+            } else if src.contains("/kernels/") || src.contains("/images/") {
+                dropped_microvm_image = Some(src.clone());
             }
             idx += 3;
             continue;
@@ -219,6 +222,15 @@ pub fn prepare_live_execution_argv_with_runtime(
     }
     final_argv.extend(filtered_bwrap);
 
+    if let Some(path) = dropped_microvm_image {
+        let notice = format!(
+            "MicroVM image '{path}' is missing or unreadable; the sandboxed VMM cannot bind it. Check image-root permissions and rebuild from deploy/microvm/kernel.config when needed"
+        );
+        fallback_notice = Some(match fallback_notice {
+            Some(existing) => format!("{existing}; {notice}"),
+            None => notice,
+        });
+    }
     (final_argv, fallback_notice)
 }
 
