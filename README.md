@@ -359,7 +359,7 @@ If `AGPL-3.0-only` is blocked by your procurement or distribution policy (for ex
 
 ## 7.1 Native GPUI Sandbox Workbench (`gpui_client/`)
 
-The GPUI desktop client is the primary desktop operations console. It provides full sandbox CRUD, resource quota editing, MicroVM lifecycle and snapshots, launch-plan inspection, host Doctor reports, audit monitoring, the five-gate explainer, an L7 policy simulator, arbitrary Cordonfile preview, light/dark/high-contrast themes, and `en`/`af`/`zu` localization. Flutter remains the mobile, tablet, and web companion. Linux x86_64 on X11 and Wayland is the qualified desktop target for this release.
+The GPUI desktop client is the primary desktop operations console. It provides full sandbox CRUD, resource quota editing, MicroVM lifecycle and snapshots, launch-plan inspection, host Doctor reports, audit monitoring, the five-gate explainer, an L7 policy simulator, arbitrary Cordonfile preview, a structured Cordonfile builder, rendered AppArmor/network policy, global job inventory, filtered audit and log views, resizable panes, persisted workbench customization, light/dark/high-contrast themes, and `en`/`af`/`zu` localization. Flutter remains the mobile, tablet, and web companion. Linux x86_64 on X11 and Wayland is the qualified desktop target for this release.
 
 ```bash
 # Terminal 1
