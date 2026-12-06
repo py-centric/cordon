@@ -1,13 +1,11 @@
 //! Persistent sandbox definitions and CRUD operations for the control plane.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use chrono::Utc;
 use uuid::Uuid;
 
-use crate::api::{CompileConfigRequest, CompileLaunchRequest, CordonControlPlane};
-use crate::config::CordonEnvironmentConfig;
+use crate::api::{CompileConfigRequest, CordonControlPlane};
 use crate::domain::{
     AuditEvent, EnforcementPlane, MicroVmSpec, RawMicroVmSpec, SandboxLaunchPlan, Severity, Verdict,
 };
@@ -56,6 +54,7 @@ impl CordonControlPlane {
             validate_microvm(microvm)?;
         }
         let now = Utc::now().to_rfc3339();
+        let use_default_command = req.command.is_empty() && req.config_content.is_none();
         let record = SandboxRecord {
             id: Uuid::new_v4().to_string(),
             name: req.name,
@@ -63,7 +62,7 @@ impl CordonControlPlane {
             workspace: req.workspace,
             config_content: req.config_content,
             config_format: req.config_format,
-            command: if req.command.is_empty() {
+            command: if use_default_command {
                 vec!["/bin/bash".to_owned(), "--norc".to_owned()]
             } else {
                 req.command
@@ -218,40 +217,8 @@ impl CordonControlPlane {
     /// Compiles the stored sandbox definition into a 5-gate launch plan.
     pub fn compile_sandbox(&self, id: &str) -> Result<SandboxLaunchPlan, CordonError> {
         let record = self.get_sandbox(id)?;
-        if let Some(content) = &record.config_content {
-            let cfg = match record.config_format.as_deref().unwrap_or("cordonfile") {
-                "toml" => CordonEnvironmentConfig::from_toml_str(content)?,
-                "json" => CordonEnvironmentConfig::from_json_str(content)?,
-                _ => CordonEnvironmentConfig::from_cordonfile_str(content)?,
-            };
-            let (_, plan) = cfg.compile_plan(
-                Some(Path::new(&record.workspace)),
-                &record.command,
-                &[],
-                &[],
-                &[],
-                &BTreeMap::new(),
-            )?;
-            return Ok(plan);
-        }
-        let req = CompileLaunchRequest {
-            profile: record.profile.clone(),
-            workspace: record.workspace.clone(),
-            command: record.command.clone(),
-            extra_masked_binaries: Vec::new(),
-            extra_rw_paths: Vec::new(),
-            vm: record.microvm.clone(),
-        };
-        let mut plan = self.compile_plan(&req)?;
-        if let Some(limit) = record.memory_limit_mb {
-            plan.resource_limits.memory_mb = limit;
-        }
-        if let Some(limit) = record.cpu_quota_percent {
-            plan.resource_limits.cpu_quota_percent = limit;
-        }
-        if let Some(limit) = record.pids_max {
-            plan.resource_limits.pids_max = limit;
-        }
+        let cfg = super::configuration::effective(&record)?;
+        let (_, plan) = cfg.compile_plan(None, &cfg.command, &[], &[], &[], &BTreeMap::new())?;
         Ok(plan)
     }
 }

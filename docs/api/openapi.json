@@ -38,9 +38,12 @@
             "type": "string"
           },
           "format": {
+            "default": "cordonfile",
             "enum": [
               "cordonfile",
-              "toml"
+              "dockerfile",
+              "toml",
+              "json"
             ],
             "type": "string"
           },
@@ -90,6 +93,334 @@
         ],
         "type": "object"
       },
+      "ConfigEditorRequest": {
+        "properties": {
+          "command_override": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config_content": {
+            "type": "string"
+          },
+          "format": {
+            "default": "cordonfile",
+            "enum": [
+              "json",
+              "toml",
+              "cordonfile",
+              "dockerfile"
+            ],
+            "type": "string"
+          },
+          "output_format": {
+            "default": "json",
+            "enum": [
+              "json",
+              "toml",
+              "cordonfile"
+            ],
+            "type": "string"
+          },
+          "workspace_override": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "config_content"
+        ],
+        "type": "object"
+      },
+      "CordonEnvironmentConfig": {
+        "description": "Complete JSON configuration accepted by format=json. All fields are optional and use serde defaults. Host launch prerequisites are checked separately by compile/run.",
+        "properties": {
+          "allowed_binaries": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "allowed_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "base_profile": {
+            "default": "ai-agent",
+            "type": "string"
+          },
+          "command": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "command_groups": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cpu_quota_percent": {
+            "default": null,
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "denied_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "directory_groups": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enable_build_scratch": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "filesystem_mode": {
+            "default": null,
+            "enum": [
+              "workspace_rw",
+              "workspace_ro",
+              "strict_ro",
+              null
+            ]
+          },
+          "isolate_home_tmpfs": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "mask_binaries": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "masked_dirs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "memory_limit_mb": {
+            "default": null,
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "default": "cordon-env",
+            "type": "string"
+          },
+          "network_mode": {
+            "default": null,
+            "enum": [
+              "inspected",
+              "allowlist_only",
+              "direct",
+              "none",
+              null
+            ]
+          },
+          "pids_max": {
+            "default": null,
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "plugins": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "post_allowed_hosts": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "protect_git_dir": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ro_binds": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rw_binds": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tmpfs_size_mb": {
+            "default": null,
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "vm": {
+            "anyOf": [
+              {
+                "properties": {
+                  "backend": {
+                    "enum": [
+                      "native-bwrap",
+                      "qemu-microvm",
+                      "firecracker",
+                      "krun"
+                    ],
+                    "type": "string"
+                  },
+                  "disk_mode": {
+                    "enum": [
+                      "virtio-fs-live",
+                      "ephemeral-tmpfs",
+                      "btrfs-cow-overlay",
+                      "snapshot-restore",
+                      null
+                    ]
+                  },
+                  "kernel_image": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "memory_mib": {
+                    "maximum": 65536,
+                    "minimum": 128,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "rate_limits": {
+                    "properties": {
+                      "disk_bandwidth_mib_s": {
+                        "minimum": 0,
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "disk_iops": {
+                        "minimum": 0,
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "net_bandwidth_mbit_s": {
+                        "minimum": 0,
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      }
+                    },
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "rootfs_image": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "snapshot": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "vcpus": {
+                    "maximum": 32,
+                    "minimum": 1,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "title": "CordonEnvironmentConfig",
+        "type": "object"
+      },
       "EvaluateL7Request": {
         "properties": {
           "body": {
@@ -113,6 +444,20 @@
         "required": [
           "profile",
           "url"
+        ],
+        "type": "object"
+      },
+      "JobLogsResponse": {
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
         ],
         "type": "object"
       },
@@ -163,45 +508,72 @@
               "virtio-fs-live",
               "ephemeral-tmpfs",
               "btrfs-cow-overlay",
-              "snapshot-restore"
-            ],
-            "type": "string"
+              "snapshot-restore",
+              null
+            ]
           },
           "kernel_image": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "memory_mib": {
             "maximum": 65536,
             "minimum": 128,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "rate_limits": {
             "properties": {
               "disk_bandwidth_mib_s": {
                 "minimum": 0,
-                "type": "integer"
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "disk_iops": {
                 "minimum": 0,
-                "type": "integer"
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "net_bandwidth_mbit_s": {
                 "minimum": 0,
-                "type": "integer"
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             },
-            "type": "object"
+            "type": [
+              "object",
+              "null"
+            ]
           },
           "rootfs_image": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "snapshot": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "vcpus": {
             "maximum": 32,
             "minimum": 1,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -209,6 +581,7 @@
       "SandboxCreateRequest": {
         "properties": {
           "command": {
+            "description": "Nonempty saved command overrides config CMD. Empty/omitted inherits config CMD, then defaults to /bin/bash --norc. Saved workspace and present quota/VM overrides apply identically to compile and run.",
             "items": {
               "type": "string"
             },
@@ -254,6 +627,72 @@
           "name",
           "profile",
           "workspace"
+        ],
+        "type": "object"
+      },
+      "SandboxJob": {
+        "properties": {
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "run",
+              "snapshot_create"
+            ]
+          },
+          "pid": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sandbox_id": {
+            "type": "string"
+          },
+          "snapshot_name": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "exited",
+              "failed",
+              "stopped"
+            ]
+          }
+        },
+        "required": [
+          "job_id",
+          "sandbox_id",
+          "status",
+          "pid",
+          "exit_code",
+          "started_at",
+          "ended_at",
+          "command",
+          "kind"
         ],
         "type": "object"
       },
@@ -413,6 +852,164 @@
         "summary": "Compile a sandbox launch plan from Cordonfile/TOML config"
       }
     },
+    "/api/v1/config/normalize": {
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigEditorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "config": {
+                      "$ref": "#/components/schemas/CordonEnvironmentConfig"
+                    },
+                    "config_content": {
+                      "type": "string"
+                    },
+                    "format": {
+                      "type": "string"
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "format",
+                    "config_content",
+                    "config"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Normalize with existing config serializers. JSON is lossless; unsupported or lossy conversions return 400 rather than discarding fields."
+      }
+    },
+    "/api/v1/config/schema": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Standalone JSON Schema 2020-12 for the complete JSON configuration representation."
+      }
+    },
+    "/api/v1/config/validate": {
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigEditorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "config": {
+                      "$ref": "#/components/schemas/CordonEnvironmentConfig"
+                    },
+                    "valid": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "valid",
+                    "config"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Validate config syntax and declarative semantics without compiling mounts or launching host policy. Does not verify live host prerequisites."
+      }
+    },
     "/api/v1/doctor": {
       "get": {
         "responses": {
@@ -455,12 +1052,50 @@
       "get": {
         "parameters": [
           {
+            "description": "Applied after filtering; values are clamped to 1..5000.",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
+              "maximum": 5000,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring across event text and details.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact case-insensitive INFO, WARNING or CRITICAL. Unknown values match no events.",
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact case-insensitive ALLOW, BLOCK or AUDIT. Unknown values match no events.",
+            "in": "query",
+            "name": "verdict",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact profile slug.",
+            "in": "query",
+            "name": "profile",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -494,12 +1129,185 @@
     },
     "/api/v1/jobs": {
       "get": {
+        "parameters": [
+          {
+            "description": "Applied after filtering; values are clamped to 1..5000.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring, filtered before limit.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact sandbox UUID.",
+            "in": "query",
+            "name": "sandbox_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive running, exited, failed or stopped.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive run or snapshot_create.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Job list"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SandboxJob"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
           }
         },
-        "summary": "List sandbox jobs"
+        "summary": "List retained jobs, newest first. Omitted limit returns the legacy complete array."
+      }
+    },
+    "/api/v1/jobs/{job_id}": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Retained job UUID.",
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxJob"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Get retained job status by stable identity. Jobs are process-local and lost on server restart."
+      }
+    },
+    "/api/v1/jobs/{job_id}/logs": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Retained job UUID.",
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Applied after filtering; values are clamped to 1..5000.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring, filtered before limit.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "lines": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "lines"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Read newest matching log lines for a retained job, returned oldest first. Default limit 200."
       }
     },
     "/api/v1/meta": {
@@ -720,12 +1528,50 @@
             }
           },
           {
+            "description": "Applied after filtering; values are clamped to 1..5000.",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
+              "maximum": 5000,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring across event text and details.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact case-insensitive INFO, WARNING or CRITICAL. Unknown values match no events.",
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact case-insensitive ALLOW, BLOCK or AUDIT. Unknown values match no events.",
+            "in": "query",
+            "name": "verdict",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact profile slug.",
+            "in": "query",
+            "name": "profile",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -749,12 +1595,23 @@
             }
           },
           {
+            "description": "Applied after filtering; values are clamped to 1..5000.",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
+              "maximum": 5000,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring, filtered before limit.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -780,7 +1637,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Started job"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxJob"
+                }
+              }
+            },
+            "description": "Success"
           },
           "422": {
             "$ref": "#/components/responses/Problem"
@@ -821,7 +1685,14 @@
         },
         "responses": {
           "200": {
-            "description": "Snapshot job"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxJob"
+                }
+              }
+            },
+            "description": "Success"
           },
           "422": {
             "$ref": "#/components/responses/Problem"
@@ -914,6 +1785,77 @@
           }
         },
         "summary": "List reproducible Cordonfile templates"
+      }
+    },
+    "/api/v1/templates/{slug}": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Built-in template slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Output syntax.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "toml",
+                "cordonfile"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "config": {
+                      "$ref": "#/components/schemas/CordonEnvironmentConfig"
+                    },
+                    "config_content": {
+                      "type": "string"
+                    },
+                    "format": {
+                      "type": "string"
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "format",
+                    "config_content",
+                    "config"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Get real starter content. JSON is lossless; a requested legacy format that cannot represent the template returns 400."
       }
     },
     "/health": {

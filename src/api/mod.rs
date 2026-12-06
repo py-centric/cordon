@@ -7,12 +7,17 @@
 //! - Global `DefaultBodyLimit` (1 MiB) with a tighter 256 KiB cap on `POST /api/v1/evaluate-l7`
 //! - Per-remote-addr token-bucket rate limit on POST routes (429 ProblemDetails)
 
+pub mod config_handlers;
+pub mod config_schema;
+pub mod configuration;
 pub mod dto;
 pub mod handlers;
 pub mod images;
+mod job_launch;
 pub mod jobs;
 pub mod middleware;
 pub mod openapi;
+pub mod queries;
 pub mod runtime;
 pub mod runtime_handlers;
 pub mod sandbox_handlers;
@@ -29,7 +34,6 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use crate::apparmor::AppArmorProfileCompiler;
-use crate::config::CordonEnvironmentConfig;
 use crate::domain::{
     AuditEvent, CordonProfile, DoctorReport, EnforcementPlane, MicroVmSpec, PolicyDecision,
     SandboxLaunchPlan, Severity, Verdict,
@@ -213,18 +217,7 @@ impl CordonControlPlane {
         &self,
         req: &CompileConfigRequest,
     ) -> Result<SandboxLaunchPlan, CordonError> {
-        let cfg = match req.format.trim().to_ascii_lowercase().as_str() {
-            "cordonfile" | "dockerfile" => {
-                CordonEnvironmentConfig::from_cordonfile_str(&req.config_content)?
-            }
-            "toml" => CordonEnvironmentConfig::from_toml_str(&req.config_content)?,
-            "json" => CordonEnvironmentConfig::from_json_str(&req.config_content)?,
-            other => {
-                return Err(CordonError::InvalidInput(format!(
-                    "Unsupported config format '{other}'; expected 'cordonfile', 'toml', or 'json'"
-                )));
-            }
-        };
+        let cfg = configuration::parse(&req.config_content, &req.format)?;
 
         let ws_override = req.workspace_override.as_deref().map(Path::new);
         let cmd_override = if !req.command_override.is_empty() {

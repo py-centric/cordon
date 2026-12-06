@@ -60,12 +60,20 @@ async fn runtime_handlers_return_empty_inventory_and_job_views() {
     let logs = super::logs(
         State(state.clone()),
         AxumPath("missing".to_owned()),
-        Query(JobLogsQuery { limit: Some(10) }),
+        Query(JobLogsQuery {
+            limit: Some(10),
+            q: None,
+        }),
         headers.clone(),
     )
     .await;
     assert_eq!(logs.status(), axum::http::StatusCode::OK);
-    let jobs = super::jobs(State(state.clone()), headers.clone()).await;
+    let jobs = super::jobs(
+        State(state.clone()),
+        Query(JobsQuery::default()),
+        headers.clone(),
+    )
+    .await;
     assert_eq!(jobs.status(), axum::http::StatusCode::OK);
     let snapshots = super::list_snapshots(State(state.clone()), headers.clone()).await;
     assert_eq!(snapshots.status(), axum::http::StatusCode::OK);

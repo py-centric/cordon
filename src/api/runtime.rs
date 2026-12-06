@@ -55,7 +55,8 @@ impl CordonControlPlane {
     /// Creates a named Firecracker snapshot from a sandbox definition.
     pub fn create_snapshot(&self, id: &str, name: &str) -> Result<SandboxJob, CordonError> {
         let record = self.get_sandbox(id)?;
-        let Some(microvm) = record.microvm.as_ref() else {
+        let config = super::configuration::effective(&record)?;
+        let Some(microvm) = config.vm.as_ref() else {
             return Err(CordonError::InvalidInput(
                 "snapshot creation requires a MicroVM definition".to_owned(),
             ));

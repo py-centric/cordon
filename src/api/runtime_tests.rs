@@ -29,6 +29,8 @@ fn job(status: JobStatus) -> SandboxJob {
         started_at: "now".to_owned(),
         ended_at: None,
         command: vec!["cordon".to_owned(), "run".to_owned()],
+        kind: super::super::jobs::JobKind::Run,
+        snapshot_name: None,
     }
 }
 

@@ -3,6 +3,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::config::CordonEnvironmentConfig;
 
 fn record(dir: &std::path::Path) -> SandboxRecord {
     SandboxRecord {
@@ -44,8 +45,8 @@ fn launch_builds_a_config_file_with_quota_and_microvm_fields() {
     let path = path.unwrap_or_else(|| panic!("config path"));
     let body = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read: {e}"));
     assert!(body.contains("job-test"));
-    assert!(body.contains("memory_limit_mb = 128"));
-    assert!(body.contains("backend = \"firecracker\""));
+    assert!(body.contains("\"memory_limit_mb\":128"));
+    assert!(body.contains("\"backend\":\"firecracker\""));
     assert_eq!(
         command.get_program().to_string_lossy(),
         std::env::current_exe()
@@ -67,25 +68,24 @@ fn launch_builds_a_config_file_with_quota_and_microvm_fields() {
 }
 
 #[test]
-fn config_extension_matches_the_stored_format() {
+fn stored_config_format_defaults_to_cordonfile_and_rejects_unknown_formats() {
     let dir = std::env::temp_dir();
     let mut record = record(&dir);
-    assert_eq!(config_extension(&record), "toml");
     record.config_content = Some("FROM ai-agent".to_owned());
-    record.config_format = Some("cordonfile".to_owned());
-    assert_eq!(config_extension(&record), "cordonfile");
-    record.config_format = Some("json".to_owned());
-    assert_eq!(config_extension(&record), "json");
-    record.config_format = Some("toml".to_owned());
-    assert_eq!(config_extension(&record), "toml");
+    assert!(super::super::configuration::effective(&record).is_ok());
+    record.config_format = Some("yaml".to_owned());
+    assert!(super::super::configuration::effective(&record).is_err());
 }
 
 #[test]
-fn stored_config_does_not_override_its_own_command() {
+fn stored_config_respects_explicit_edits_without_losing_policy() {
     let dir = std::env::temp_dir().join(format!("cordon-job-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
     let mut record = record(&dir);
-    record.config_content = Some("FROM ai-agent\nCMD [\"/bin/echo\", \"from-config\"]".to_owned());
+    record.config_content = Some(
+        "FROM ai-agent\nDENY_DOMAIN private.invalid\nCMD [\"/bin/echo\", \"from-config\"]"
+            .to_owned(),
+    );
     record.config_format = Some("cordonfile".to_owned());
     record.command = vec!["/bin/false".to_owned()];
     let (command, path) = build_launch(&record, None).unwrap_or_else(|e| panic!("launch: {e}"));
@@ -93,13 +93,19 @@ fn stored_config_does_not_override_its_own_command() {
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    assert_eq!(args.last().map(String::as_str), Some("--"));
-    assert!(!args.iter().any(|arg| arg == "/bin/false"));
+    assert_eq!(args.last().map(String::as_str), Some("/bin/false"));
     let path = path.unwrap_or_else(|| panic!("config path"));
     assert_eq!(
         path.extension().and_then(std::ffi::OsStr::to_str),
-        Some("cordonfile")
+        Some("json")
     );
+    let content = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read: {e}"));
+    let cfg = CordonEnvironmentConfig::from_json_str(&content)
+        .unwrap_or_else(|e| panic!("parse effective config: {e}"));
+    assert_eq!(cfg.command, record.command);
+    assert_eq!(cfg.workspace, record.workspace);
+    assert_eq!(cfg.memory_limit_mb, Some(128));
+    assert_eq!(cfg.denied_domains, vec!["private.invalid"]);
     let _ = std::fs::remove_file(path);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -121,7 +127,7 @@ fn job_lifecycle_captures_logs_and_reports_failure() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let job = manager
-        .spawn_command("sandbox-1".to_owned(), command, None, Some(callback))
+        .spawn_command("sandbox-1".to_owned(), command, None, Some(callback), None)
         .unwrap_or_else(|e| panic!("spawn: {e}"));
     assert_eq!(job.status, JobStatus::Running);
     assert_eq!(manager.running_count(), 1);
@@ -151,7 +157,7 @@ fn duplicate_active_jobs_are_rejected_and_stop_terminates_a_sleeper() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     manager
-        .spawn_command("sandbox-2".to_owned(), first, None, None)
+        .spawn_command("sandbox-2".to_owned(), first, None, None, None)
         .unwrap_or_else(|e| panic!("spawn: {e}"));
     let mut second = Command::new("/bin/true");
     second
@@ -160,7 +166,7 @@ fn duplicate_active_jobs_are_rejected_and_stop_terminates_a_sleeper() {
         .stderr(Stdio::piped());
     assert!(
         manager
-            .spawn_command("sandbox-2".to_owned(), second, None, None)
+            .spawn_command("sandbox-2".to_owned(), second, None, None, None)
             .is_err()
     );
     let stopped = manager
