@@ -1,11 +1,14 @@
 //! Root layout for the GPUI workbench.
 
-use gpui::{Context, IntoElement, Window, div, prelude::*, px};
+use gpui::{
+    Context, DefiniteLength, DragMoveEvent, IntoElement, Window, div, prelude::*, px, relative,
+};
 
 use crate::api::JobStatus;
 
 use super::chrome::{confirm_overlay, footer, status_bar};
 use super::components::{button, chip, status_dot};
+use super::split::{DraggedPane, SplitPane, split_handle};
 use super::{CordonApp, form_view, panels};
 
 pub(super) fn render(
@@ -13,6 +16,7 @@ pub(super) fn render(
     window: &mut Window,
     cx: &mut Context<CordonApp>,
 ) -> impl IntoElement {
+    window.set_rem_size(px(app.settings.font_size));
     let colors = crate::theme::Palette::for_preset(app.theme);
     let filtered = app.filtered_sandboxes();
     let health_ok = app
@@ -34,14 +38,17 @@ pub(super) fn render(
     let selected = app.selected_id.is_some();
     let dirty = app.dirty();
     let confirm = app.confirm.clone();
+    let panes = app.settings.panes.normalized();
+    let density = app.settings.density;
 
     div()
         .relative()
         .size_full()
         .flex()
         .flex_col()
-        .gap_2()
-        .p_3()
+        .gap(px(density.gap()))
+        .p(px(density.padding()))
+        .text_size(px(app.settings.font_size))
         .bg(colors.background)
         .text_color(colors.text)
         .track_focus(&app.focus)
@@ -52,13 +59,73 @@ pub(super) fn render(
         .child(toolbar(app, &colors, selected, running, cx))
         .child(
             div()
+                .id("work-area")
                 .flex()
-                .gap_3()
+                .gap_1()
                 .flex_1()
                 .min_h(px(0.))
-                .child(form_view::sandbox_list(app, &filtered, &colors, cx))
-                .child(form_view::form(app, &colors, window, cx))
-                .child(panels::panel(app, &colors, window, cx)),
+                .on_drag_move::<DraggedPane>(cx.listener(
+                    |app, event: &DragMoveEvent<DraggedPane>, _window, cx| {
+                        let width = f32::from(event.bounds.size.width);
+                        if width > 0.0 {
+                            let left = f32::from(event.bounds.left());
+                            let right = f32::from(event.bounds.right());
+                            let x = f32::from(event.event.position.x);
+                            match event.drag(cx).pane {
+                                SplitPane::List => {
+                                    app.settings.panes.list = ((x - left) / width).clamp(
+                                        crate::settings::PaneRatios::MIN_LIST,
+                                        crate::settings::PaneRatios::MAX_LIST,
+                                    );
+                                }
+                                SplitPane::Monitor => {
+                                    app.settings.panes.monitor = ((right - x) / width).clamp(
+                                        crate::settings::PaneRatios::MIN_MONITOR,
+                                        crate::settings::PaneRatios::MAX_MONITOR,
+                                    );
+                                }
+                            }
+                        }
+                        cx.notify();
+                    },
+                ))
+                .on_drop::<DraggedPane>(cx.listener(|app, _event, _window, cx| {
+                    app.persist_settings();
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .id("sandbox-pane")
+                        .flex_basis(DefiniteLength::Relative(relative(panes.list)))
+                        .flex_shrink_0()
+                        .min_w(px(180.))
+                        .h_full()
+                        .child(form_view::sandbox_list(app, &filtered, &colors, cx)),
+                )
+                .child(split_handle("split-list", SplitPane::List, &colors, cx))
+                .child(
+                    div()
+                        .id("form-pane")
+                        .flex_1()
+                        .min_w(px(260.))
+                        .h_full()
+                        .child(form_view::form(app, &colors, window, cx)),
+                )
+                .child(split_handle(
+                    "split-monitor",
+                    SplitPane::Monitor,
+                    &colors,
+                    cx,
+                ))
+                .child(
+                    div()
+                        .id("monitor-pane")
+                        .flex_basis(DefiniteLength::Relative(relative(panes.monitor)))
+                        .flex_shrink_0()
+                        .min_w(px(260.))
+                        .h_full()
+                        .child(panels::panel(app, &colors, window, cx)),
+                ),
         )
         .child(status_bar(app, &colors, dirty, cx))
         .child(footer(app, &colors))

@@ -377,6 +377,8 @@ pub(crate) use crate::api_support::{
     encode_segment, format_problem, is_loopback, new_idempotency_key, normalize_base,
 };
 
+mod api_extra;
+
 #[cfg(test)]
 #[path = "api_tests.rs"]
 mod tests;

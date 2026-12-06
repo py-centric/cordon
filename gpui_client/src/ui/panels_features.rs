@@ -110,21 +110,12 @@ fn sim_field(
     app: &mut CordonApp,
     field: Field,
     colors: &Palette,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<CordonApp>,
 ) -> AnyElement {
     let active = app.active_field == field;
-    let text = if active {
-        app.active_editor().display_text()
-    } else {
-        app.text(field)
-    };
-    let value = if text.is_empty() {
-        app.t("form.empty").to_owned()
-    } else {
-        text
-    };
-    let aria = format!("{}: {}", app.t(field.label_key()), value);
+    let fallback = app.text(field);
+    let aria = format!("{}: {}", app.t(field.label_key()), fallback);
     div()
         .id(("sim-field", field as usize))
         .role(Role::Button)
@@ -152,10 +143,11 @@ fn sim_field(
             div()
                 .id(("sim-value", field as usize))
                 .text_sm()
-                .whitespace_normal()
                 .max_h(px(140.))
                 .overflow_y_scroll()
-                .child(value),
+                .child(super::editor_view::editor_value(
+                    app, field, window, colors, &fallback,
+                )),
         )
         .on_click(cx.listener(move |app, _, window, cx| {
             app.click_field(field, window, cx);
@@ -189,53 +181,5 @@ fn sim_options(
         .flex_wrap()
         .gap_1()
         .children(chips)
-        .into_any_element()
-}
-
-pub(super) fn metrics(app: &CordonApp, colors: &Palette) -> AnyElement {
-    let metrics = app.metrics.unwrap_or_default();
-    let rows = vec![
-        row("Profiles", metrics.profiles_total.to_string(), colors).into_any_element(),
-        row(
-            "Buffered events",
-            metrics.audit_events_buffered.to_string(),
-            colors,
-        )
-        .into_any_element(),
-        row(
-            "Blocked events",
-            metrics.audit_events_blocked.to_string(),
-            colors,
-        )
-        .into_any_element(),
-        row("Running jobs", metrics.jobs_running.to_string(), colors).into_any_element(),
-        row(
-            "Health",
-            app.health
-                .as_ref()
-                .and_then(|value| value.get("status"))
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("unknown")
-                .to_owned(),
-            colors,
-        )
-        .into_any_element(),
-        row(
-            "Readiness",
-            app.readiness
-                .as_ref()
-                .and_then(|value| value.get("status"))
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("unknown")
-                .to_owned(),
-            colors,
-        )
-        .into_any_element(),
-    ];
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .children(rows)
         .into_any_element()
 }

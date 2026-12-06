@@ -58,6 +58,73 @@ fn empty_and_short_text_operations_are_noops() {
 }
 
 #[test]
+fn word_navigation_and_deletion_skip_whitespace() {
+    let mut editor = TextEditor::new("alpha beta gamma", false);
+    editor.home(false);
+    editor.word_right(false);
+    assert_eq!(editor.cursor(), 5);
+    editor.word_right(false);
+    assert_eq!(editor.cursor(), 10);
+    editor.word_left(false);
+    assert_eq!(editor.cursor(), 6);
+    editor.word_right(false);
+    assert_eq!(editor.cursor(), 10);
+    editor.delete_word_backward();
+    assert_eq!(editor.text(), "alpha  gamma");
+    editor.delete_word_forward();
+    assert_eq!(editor.text(), "alpha ");
+}
+
+#[test]
+fn redo_restores_undone_text_and_new_edits_clear_it() {
+    let mut editor = TextEditor::new("abc", false);
+    editor.insert("d");
+    assert_eq!(editor.text(), "abcd");
+    editor.undo();
+    assert_eq!(editor.text(), "abc");
+    editor.redo();
+    assert_eq!(editor.text(), "abcd");
+    editor.undo();
+    editor.insert("x");
+    editor.redo();
+    assert_eq!(editor.text(), "abcx");
+}
+
+#[test]
+fn indent_and_outdent_shift_multiline_selections() {
+    let mut editor = TextEditor::new("one\ntwo", true);
+    editor.select_all();
+    editor.indent(2);
+    assert_eq!(editor.text(), "  one\n  two");
+    editor.outdent(2);
+    assert_eq!(editor.text(), "one\ntwo");
+}
+
+#[test]
+fn newline_and_document_motion_respect_lines() {
+    let mut editor = TextEditor::new("  one\ntwo", true);
+    editor.document_start(false);
+    editor.home(false);
+    assert_eq!(editor.current_line_indent(), "  ");
+    editor.document_end(false);
+    assert_eq!(editor.cursor(), 9);
+    editor.document_start(false);
+    assert_eq!(editor.cursor(), 0);
+    assert_eq!(editor.line_column(), (1, 1));
+    assert_eq!(editor.line_count(), 2);
+}
+
+#[test]
+fn display_parts_include_selection_offsets() {
+    let mut editor = TextEditor::new("hello", false);
+    editor.home(false);
+    editor.right(true);
+    let (display, selection) = editor.display_parts();
+    assert!(display.contains('\u{258f}'));
+    assert_eq!(selection, Some((0, 1)));
+}
+
+#[test]
 fn grapheme_clusters_move_and_delete_as_one_unit() {
     let mut editor = TextEditor::new("e\u{301}x", false);
     editor.left(false);

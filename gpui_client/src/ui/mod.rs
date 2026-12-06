@@ -1,19 +1,26 @@
 //! GPUI desktop workbench for Cordon sandbox definitions, jobs, and MicroVMs.
 
 mod actions;
+mod actions_builder;
 mod actions_lifecycle;
 mod actions_ui;
 mod chrome;
 mod components;
 pub mod editor;
+mod editor_view;
 mod form_view;
 mod keyboard;
 mod panels;
 mod panels_assets;
+mod panels_builder;
 mod panels_catalog;
 mod panels_connection;
 mod panels_features;
+mod panels_metrics;
+mod panels_policy;
+mod panels_settings;
 mod render;
+mod split;
 mod state;
 mod types;
 
@@ -30,14 +37,16 @@ use serde_json::Value;
 use crate::api::{
     ApiClient, ImageInfo, Job, Metrics, PolicyDecision, Profile, SnapshotInfo, Template,
 };
+use crate::cordonfile_builder::{BuilderDirective, CordonfileDraft};
 use crate::form::SandboxForm;
 use crate::i18n::Locale;
 use crate::model::SandboxRecord;
+use crate::settings::WorkbenchSettings;
 use crate::theme::ThemePreset;
 
 pub use editor::TextEditor;
 
-pub use types::{ConfirmAction, Field, PanelTab, SimulatorPreset};
+pub use types::{ConfirmAction, Field, PanelTab, PolicyView, SimulatorPreset};
 
 /// Editable L7 simulator state.
 pub struct SimulatorForm {
@@ -65,6 +74,16 @@ pub struct CordonApp {
     pub(crate) loaded: SandboxForm,
     pub(crate) editors: BTreeMap<Field, TextEditor>,
     pub(crate) search: TextEditor,
+    pub(crate) job_search: TextEditor,
+    pub(crate) event_search: TextEditor,
+    pub(crate) log_search: TextEditor,
+    pub(crate) builder: CordonfileDraft,
+    pub(crate) builder_directive: BuilderDirective,
+    pub(crate) builder_input: TextEditor,
+    pub(crate) job_running_only: bool,
+    pub(crate) event_severity: Option<String>,
+    pub(crate) event_verdict: Option<String>,
+    pub(crate) event_profile: Option<String>,
     pub(crate) sandboxes: Vec<SandboxRecord>,
     pub(crate) selected_id: Option<String>,
     pub(crate) active_field: Field,
@@ -88,6 +107,14 @@ pub struct CordonApp {
     pub(crate) readiness: Option<Value>,
     pub(crate) metrics: Option<Metrics>,
     pub(crate) job: Option<Job>,
+    pub(crate) jobs: Vec<Job>,
+    pub(crate) meta: Option<Value>,
+    pub(crate) openapi: Option<Value>,
+    pub(crate) policy_profile: String,
+    pub(crate) policy_view: PolicyView,
+    pub(crate) policy_text: Option<String>,
+    pub(crate) network_text: Option<String>,
+    pub(crate) snapshot_job: Option<Job>,
     pub(crate) logs: Vec<String>,
     pub(crate) profiles: Vec<Profile>,
     pub(crate) templates: Vec<Template>,
@@ -98,6 +125,8 @@ pub struct CordonApp {
     pub(crate) last_refresh: Instant,
     pub(crate) theme: ThemePreset,
     pub(crate) locale: Locale,
+    pub(crate) settings: WorkbenchSettings,
+    pub(crate) settings_path: std::path::PathBuf,
     pub(crate) simulator: SimulatorForm,
     pub(crate) decision: Option<PolicyDecision>,
 }
@@ -106,11 +135,23 @@ impl CordonApp {
     /// Creates the application and starts the 5 second polling loop.
     pub fn new(api: ApiClient, cx: &mut Context<Self>) -> Self {
         let form = SandboxForm::default();
+        let settings_path = WorkbenchSettings::config_path();
+        let settings = WorkbenchSettings::load(&settings_path);
         let mut app = Self {
             api,
             loaded: form.clone(),
             editors: Self::editors_for(&form),
             search: TextEditor::new("", false),
+            job_search: TextEditor::new("", false),
+            event_search: TextEditor::new("", false),
+            log_search: TextEditor::new("", false),
+            builder: CordonfileDraft::default(),
+            builder_directive: BuilderDirective::Mount,
+            builder_input: TextEditor::new("", false),
+            job_running_only: false,
+            event_severity: None,
+            event_verdict: None,
+            event_profile: None,
             form,
             sandboxes: Vec::new(),
             selected_id: None,
@@ -135,6 +176,14 @@ impl CordonApp {
             readiness: None,
             metrics: None,
             job: None,
+            jobs: Vec::new(),
+            meta: None,
+            openapi: None,
+            policy_profile: "ai-agent".to_owned(),
+            policy_view: PolicyView::AppArmor,
+            policy_text: None,
+            network_text: None,
+            snapshot_job: None,
             logs: Vec::new(),
             profiles: Vec::new(),
             templates: Vec::new(),
@@ -143,8 +192,10 @@ impl CordonApp {
             tab: PanelTab::Plan,
             confirm: None,
             last_refresh: Instant::now(),
-            theme: ThemePreset::Dark,
-            locale: Locale::En,
+            theme: settings.theme,
+            locale: settings.locale,
+            settings,
+            settings_path,
             simulator: SimulatorForm::default(),
             decision: None,
         };
@@ -187,7 +238,14 @@ impl CordonApp {
             Field::VmDiskIops => form.microvm.disk_iops.clone(),
             Field::VmDiskMib => form.microvm.disk_bandwidth_mib_s.clone(),
             Field::VmNetMbit => form.microvm.net_bandwidth_mbit_s.clone(),
-            Field::SimProfile | Field::SimUrl | Field::SimMethod | Field::SimBody => String::new(),
+            Field::SimProfile
+            | Field::SimUrl
+            | Field::SimMethod
+            | Field::SimBody
+            | Field::JobSearch
+            | Field::EventSearch
+            | Field::LogSearch
+            | Field::BuilderInput => String::new(),
         }
     }
 
@@ -226,10 +284,30 @@ impl CordonApp {
         self.plan_is_preview = false;
     }
 
+    /// Returns the editor backing a field.
+    pub(crate) fn editor(&self, field: Field) -> Option<&TextEditor> {
+        match field {
+            Field::Search => Some(&self.search),
+            Field::JobSearch => Some(&self.job_search),
+            Field::EventSearch => Some(&self.event_search),
+            Field::LogSearch => Some(&self.log_search),
+            Field::BuilderInput => Some(&self.builder_input),
+            Field::SimProfile => Some(&self.simulator.profile),
+            Field::SimUrl => Some(&self.simulator.url),
+            Field::SimMethod => Some(&self.simulator.method),
+            Field::SimBody => Some(&self.simulator.body),
+            _ => self.editors.get(&field),
+        }
+    }
+
     /// Returns a field's text.
     pub(crate) fn text(&self, field: Field) -> String {
         match field {
             Field::Search => self.search.text().to_owned(),
+            Field::JobSearch => self.job_search.text().to_owned(),
+            Field::EventSearch => self.event_search.text().to_owned(),
+            Field::LogSearch => self.log_search.text().to_owned(),
+            Field::BuilderInput => self.builder_input.text().to_owned(),
             Field::SimProfile => self.simulator.profile.text().to_owned(),
             Field::SimUrl => self.simulator.url.text().to_owned(),
             Field::SimMethod => self.simulator.method.text().to_owned(),
@@ -246,6 +324,10 @@ impl CordonApp {
         let value = value.into();
         match field {
             Field::Search => self.search.set_text(value),
+            Field::JobSearch => self.job_search.set_text(value),
+            Field::EventSearch => self.event_search.set_text(value),
+            Field::LogSearch => self.log_search.set_text(value),
+            Field::BuilderInput => self.builder_input.set_text(value),
             Field::SimProfile => self.simulator.profile.set_text(value),
             Field::SimUrl => self.simulator.url.set_text(value),
             Field::SimMethod => self.simulator.method.set_text(value),
@@ -291,6 +373,22 @@ impl CordonApp {
         self.active_field = field;
         window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    /// Persists customization after a UI change.
+    pub(crate) fn persist_settings(&mut self) {
+        self.settings.theme = self.theme;
+        self.settings.locale = self.locale;
+        self.settings = self.settings.clone().normalized();
+        match self.settings.save(&self.settings_path) {
+            Ok(()) => {
+                self.status = self.t("settings.saved").to_owned();
+                self.error = None;
+            }
+            Err(error) => {
+                self.error = Some(format!("{}: {error}", self.t("settings.save_failed")));
+            }
+        }
     }
 }
 

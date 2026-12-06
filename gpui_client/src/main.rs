@@ -3,10 +3,12 @@
 mod api;
 mod api_support;
 mod api_types;
+mod cordonfile_builder;
 mod form;
 mod i18n;
 mod i18n_locales;
 mod model;
+mod settings;
 mod theme;
 mod ui;
 

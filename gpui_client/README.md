@@ -13,10 +13,15 @@ Native desktop client for the Cordon control plane, built with `gpui-ce`.
 - Light, dark, and high-contrast themes plus `en`, `af`, and `zu` locale switching.
 - Accessibility roles and labels on buttons, tabs, fields, and sandbox rows.
 - One in-flight refresh with bounded exponential backoff; stale responses are discarded.
-- Keyboard navigation across sandbox and simulator fields, `Ctrl+Tab` tab cycling, and `Enter`/`Escape` confirmation handling.
+- Keyboard navigation across sandbox and simulator fields, `Ctrl+Tab` field cycling, `Ctrl+PageUp`/`Ctrl+PageDown` monitor cycling, and `Enter`/`Escape` confirmation handling.
 - 5 second polling for health, readiness, metrics, jobs, events, snapshots, and images.
 - Parsed Doctor checks, audit event rows, job status, log tail, and plan gates.
-- Named Firecracker snapshot creation that pauses the guest before writing `vm.snap` and `vm.mem`, restore configuration, and deletion.
+- Global job inventory, rendered AppArmor and network policy inspection, and service metadata with OpenAPI summary.
+- Audit and log filtering, severity and verdict chips, filtered JSONL copy, and typed job inventory.
+- Structured Cordonfile builder for mounts, masks, environment, domains, binaries, groups, and commands.
+- Resizable sandbox, form, and monitor panes with double-click reset and persisted ratios.
+- Persisted workbench settings for theme, locale, density, font size, tab width, line numbers, soft wrap, and pane ratios.
+- Named Firecracker snapshot creation that pauses the guest before writing `vm.snap` and `vm.mem`, explicit restore-and-run confirmation, progress, and deletion.
 - Delete and discard-edit confirmation dialogs, unsaved-change tracking, and selection by sandbox id.
 - Bearer token support through `CORDON_API_TOKEN` or `CORDON_API_TOKEN_FILE`.
 - Refuses to send a bearer token over plain HTTP to a non-loopback host.
@@ -44,7 +49,7 @@ task gui:package
 task gui:soak
 ```
 
-The client stores nothing locally. Sandbox definitions, jobs, and snapshots live in the control plane. Flutter remains the mobile, tablet, and web companion client; GPUI is the desktop operations console. Live MicroVM launch requires the host KVM, VMM, kernel, rootfs, and snapshot prerequisites described in the main README.
+Sandbox definitions, jobs, and snapshots live in the control plane. The client persists only non-secret workbench preferences to `$XDG_CONFIG_HOME/cordon/gpui.json`, `~/.config/cordon/gpui.json`, or the path in `CORDON_GPUI_CONFIG`. Tokens and audit contents are never written. Flutter remains the mobile, tablet, and web companion client; GPUI is the desktop operations console. Live MicroVM launch requires the host KVM, VMM, kernel, rootfs, and snapshot prerequisites described in the main README.
 
 Snapshot creation writes to `/var/lib/cordon/snapshots`, so the control plane must have write access to that directory. A snapshot job boots the guest, pauses Firecracker, and writes `vm.snap` and `vm.mem`.
 
@@ -52,7 +57,8 @@ Snapshot creation writes to `/var/lib/cordon/snapshots`, so the control plane mu
 
 - `CORDON_API_URL` defaults to `http://127.0.0.1:8095`.
 - `CORDON_API_TOKEN` or `CORDON_API_TOKEN_FILE` supplies a bearer token. An unreadable or empty token file is a startup error; the client never falls back to an unauthenticated connection.
-- Tokens are held in memory for the session. Only non-secret connection and display preferences are persisted by the operator, not by the client.
+- Tokens are held in memory for the session and are never persisted.
+- `CORDON_GPUI_CONFIG` overrides the workbench settings path. Settings contain theme, locale, density, font size, tab width, line numbers, soft wrap, and pane ratios only.
 - A bearer token is refused over plain HTTP unless the host is loopback. Use HTTPS for remote control planes.
 - API errors are rendered as RFC 7807 problem details with the server trace ID. Tokens are redacted from diagnostics.
 

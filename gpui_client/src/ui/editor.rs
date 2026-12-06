@@ -18,6 +18,7 @@ pub struct TextEditor {
     anchor: Option<usize>,
     multiline: bool,
     undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
 }
 
 impl TextEditor {
@@ -32,6 +33,7 @@ impl TextEditor {
             anchor: None,
             multiline,
             undo: Vec::new(),
+            redo: Vec::new(),
         }
     }
 
@@ -41,6 +43,7 @@ impl TextEditor {
         self.cursor = self.text.len();
         self.anchor = None;
         self.undo.clear();
+        self.redo.clear();
     }
 
     /// Current text.
@@ -83,11 +86,52 @@ impl TextEditor {
     /// Returns the display text with a caret marker at the cursor.
     #[must_use]
     pub fn display_text(&self) -> String {
-        let mut display = String::with_capacity(self.text.len() + 1);
+        self.display_parts().0
+    }
+
+    /// Returns display text plus the selected byte range after caret insertion.
+    #[must_use]
+    pub fn display_parts(&self) -> (String, Option<(usize, usize)>) {
+        let caret = '\u{258f}';
+        let caret_len = caret.len_utf8();
+        let mut display = String::with_capacity(self.text.len() + caret_len);
         display.push_str(&self.text[..self.cursor]);
-        display.push('\u{258f}');
+        display.push(caret);
         display.push_str(&self.text[self.cursor..]);
-        display
+        let selection = self.selection().map(|(start, end)| {
+            if self.cursor <= start {
+                (start + caret_len, end + caret_len)
+            } else {
+                (start, end)
+            }
+        });
+        (display, selection)
+    }
+
+    /// One-based line and column for the status bar.
+    #[must_use]
+    pub fn line_column(&self) -> (usize, usize) {
+        let line = self.text[..self.cursor].matches('\n').count() + 1;
+        let line_start = self.line_start();
+        let column = self.text[line_start..self.cursor].graphemes(true).count() + 1;
+        (line, column)
+    }
+
+    /// Total number of lines.
+    #[must_use]
+    pub fn line_count(&self) -> usize {
+        self.text.matches('\n').count() + 1
+    }
+
+    /// Leading whitespace of the line containing the cursor.
+    #[must_use]
+    pub fn current_line_indent(&self) -> String {
+        let start = self.line_start();
+        let end = self.line_end();
+        self.text[start..end]
+            .chars()
+            .take_while(|character| character.is_whitespace())
+            .collect()
     }
 
     /// Inserts text, replacing any selection.
@@ -146,10 +190,19 @@ impl TextEditor {
         self.finish_selection(extend);
     }
 
-    /// Moves to the start of the current line.
+    /// Moves to the start of the current line, toggling to the first non-whitespace character.
     pub fn home(&mut self, extend: bool) {
         self.begin_selection(extend);
-        self.cursor = self.line_start();
+        let start = self.line_start();
+        let end = self.line_end();
+        let first = self.text[start..end]
+            .find(|character: char| !character.is_whitespace())
+            .map_or(start, |offset| start + offset);
+        self.cursor = if self.cursor == first && first != start {
+            start
+        } else {
+            first
+        };
         self.finish_selection(extend);
     }
 
@@ -218,31 +271,11 @@ impl TextEditor {
         Some(selected)
     }
 
-    /// Undoes the last mutation.
-    pub fn undo(&mut self) {
-        if let Some(snapshot) = self.undo.pop() {
-            self.text = snapshot.text;
-            self.cursor = snapshot.cursor;
-            self.anchor = snapshot.anchor;
-        }
-    }
-
     /// Returns true when the editor is empty.
     #[cfg(test)]
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.text.trim().is_empty()
-    }
-
-    fn checkpoint(&mut self) {
-        self.undo.push(Snapshot {
-            text: self.text.clone(),
-            cursor: self.cursor,
-            anchor: self.anchor,
-        });
-        if self.undo.len() > 200 {
-            self.undo.remove(0);
-        }
     }
 
     fn delete_selection(&mut self) {
@@ -303,6 +336,8 @@ fn next_grapheme_end(text: &str, cursor: usize) -> Option<usize> {
         .next()
         .map(|grapheme| cursor + grapheme.len())
 }
+
+mod ops;
 
 #[cfg(test)]
 #[path = "editor_tests.rs"]

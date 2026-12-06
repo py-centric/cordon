@@ -20,22 +20,18 @@ impl CordonApp {
     }
 
     pub(crate) fn active_editor(&self) -> &TextEditor {
-        match self.active_field {
-            Field::Search => &self.search,
-            Field::SimProfile => &self.simulator.profile,
-            Field::SimUrl => &self.simulator.url,
-            Field::SimMethod => &self.simulator.method,
-            Field::SimBody => &self.simulator.body,
-            _ => self
-                .editors
-                .get(&self.active_field)
-                .unwrap_or_else(|| self.editors.get(&Field::Name).expect("name editor")),
-        }
+        self.editor(self.active_field)
+            .or_else(|| self.editors.get(&Field::Name))
+            .expect("name editor")
     }
 
     fn active_editor_mut(&mut self) -> &mut TextEditor {
         match self.active_field {
             Field::Search => &mut self.search,
+            Field::JobSearch => &mut self.job_search,
+            Field::EventSearch => &mut self.event_search,
+            Field::LogSearch => &mut self.log_search,
+            Field::BuilderInput => &mut self.builder_input,
             Field::SimProfile => &mut self.simulator.profile,
             Field::SimUrl => &mut self.simulator.url,
             Field::SimMethod => &mut self.simulator.method,
@@ -90,16 +86,31 @@ impl CordonApp {
                         self.sync_form();
                     }
                 }
+                "z" if modifiers.shift => {
+                    self.active_editor_mut().redo();
+                    self.sync_form();
+                }
                 "z" => {
                     self.active_editor_mut().undo();
                     self.sync_form();
                 }
+                "left" => self.active_editor_mut().word_left(modifiers.shift),
+                "right" => self.active_editor_mut().word_right(modifiers.shift),
+                "backspace" => self.active_editor_mut().delete_word_backward(),
+                "delete" => self.active_editor_mut().delete_word_forward(),
+                "home" => self.active_editor_mut().document_start(modifiers.shift),
+                "end" => self.active_editor_mut().document_end(modifiers.shift),
                 "tab" => {
-                    self.cycle_tab(if modifiers.shift { -1 } else { 1 });
+                    self.cycle_field(if modifiers.shift { -1 } else { 1 }, window, cx);
+                    return;
                 }
+                "pageup" => self.cycle_tab(-1),
+                "pagedown" => self.cycle_tab(1),
                 "s" => self.save(cx),
+                "d" if modifiers.shift => self.cycle_density(),
                 _ => {}
             }
+            self.sync_form();
             cx.notify();
             return;
         }
@@ -112,8 +123,18 @@ impl CordonApp {
             "right" => self.active_editor_mut().right(modifiers.shift),
             "up" => self.active_editor_mut().up(modifiers.shift),
             "down" => self.active_editor_mut().down(modifiers.shift),
+            "pageup" => self.active_editor_mut().page_up(modifiers.shift),
+            "pagedown" => self.active_editor_mut().page_down(modifiers.shift),
             "home" => self.active_editor_mut().home(modifiers.shift),
             "end" => self.active_editor_mut().end(modifiers.shift),
+            "tab" if self.active_editor().multiline() => {
+                let tab_size = self.settings.tab_size;
+                if modifiers.shift {
+                    self.active_editor_mut().outdent(tab_size);
+                } else {
+                    self.active_editor_mut().indent(tab_size);
+                }
+            }
             "tab" => {
                 self.cycle_field(if modifiers.shift { -1 } else { 1 }, window, cx);
                 return;
@@ -126,7 +147,15 @@ impl CordonApp {
                 self.evaluate_l7(cx);
                 return;
             }
-            "enter" if self.active_editor().multiline() => self.active_editor_mut().insert("\n"),
+            "enter" if self.active_editor().multiline() => {
+                let indent = self.active_editor().current_line_indent();
+                self.active_editor_mut().insert(&format!("\n{indent}"));
+            }
+            "enter" if edited.is_filter() => {}
+            "enter" if edited.is_builder() => {
+                self.add_builder_entry(cx);
+                return;
+            }
             "enter" => {
                 self.save(cx);
                 return;
