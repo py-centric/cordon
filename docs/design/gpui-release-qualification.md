@@ -46,10 +46,14 @@ Set `CORDON_VM_VERBOSE=1` on the control plane to expose kernel boot logs while 
 ## 3. Qualified operator surface
 
 - Sandbox CRUD, quotas, Cordonfile preview, compile, run, stop, logs, Doctor, events, metrics, templates, profiles, gates, and the L7 simulator.
+- Global job inventory, rendered AppArmor and network policy inspection, and service metadata with OpenAPI summary.
+- Audit and log filtering, severity and verdict chips, filtered JSONL copy, and structured Cordonfile generation.
+- Resizable sandbox, form, and monitor panes with persisted ratios and double-click reset.
+- Persisted theme, locale, density, font size, tab width, line numbers, soft wrap, and pane ratios.
 - Connection status, server version, health and readiness, refresh backoff, and redacted diagnostics.
 - Light, dark, and high-contrast palettes derived from `tokens/design-tokens.json`.
 - `en`, `af`, and `zu` locale switching with English fallback.
-- Grapheme-aware editing and composed-character input.
+- Grapheme-aware editing, selection rendering, word and document motion, redo, multiline indentation, and composed-character input.
 - Linux desktop packaging with icon, checksum, and uninstall path.
 
 ## 4. Out of scope for this release
