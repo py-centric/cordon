@@ -310,6 +310,32 @@ pub fn microvm_doctor_checks(find_binary: impl Fn(&str) -> Option<String>) -> Ve
         detail,
     });
 
+    let images = crate::api::images::list().unwrap_or_default();
+    for (name, kind, hint) in [
+        (
+            "microvm_kernel_images",
+            "kernel",
+            "build a qualified kernel from /usr/share/cordon/microvm/kernel.config",
+        ),
+        (
+            "microvm_rootfs_images",
+            "rootfs",
+            "install an ext4 or erofs rootfs for sealed block modes",
+        ),
+    ] {
+        let matches = images.iter().filter(|image| image.kind == kind).count();
+        checks.push(DoctorCheck {
+            name: name.to_owned(),
+            passed: matches > 0,
+            required: false,
+            detail: if matches > 0 {
+                format!("{matches} {kind} image(s) found in allowlisted roots")
+            } else {
+                format!("no {kind} image found; {hint}")
+            },
+        });
+    }
+
     let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
     let fstype = filesystem_type_of("/var/lib/cordon", &mountinfo);
     let btrfs = fstype.as_deref() == Some("btrfs");

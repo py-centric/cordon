@@ -42,6 +42,7 @@ build_tarball() {
     mkdir -p "${STAGE_DIR}/configs"
     mkdir -p "${STAGE_DIR}/completions"
     mkdir -p "${STAGE_DIR}/deploy/apparmor"
+    mkdir -p "${STAGE_DIR}/deploy/microvm"
     mkdir -p "${STAGE_DIR}/deploy/net"
     mkdir -p "${STAGE_DIR}/deploy/tests"
     mkdir -p "${STAGE_DIR}/systemd"
@@ -59,6 +60,8 @@ build_tarball() {
     install -m 0644 "${ROOT_DIR}/packaging/completions/cordon.fish" "${STAGE_DIR}/completions/cordon.fish"
     install -m 0644 "${ROOT_DIR}/deploy/apparmor/usr.local.bin.agent-shell" "${STAGE_DIR}/deploy/apparmor/"
     install -m 0755 "${ROOT_DIR}/deploy/apparmor/install-cordon-policies.sh" "${STAGE_DIR}/deploy/apparmor/"
+    install -m 0644 "${ROOT_DIR}/deploy/microvm/kernel.config" "${STAGE_DIR}/deploy/microvm/"
+    install -m 0644 "${ROOT_DIR}/deploy/microvm/README.md" "${STAGE_DIR}/deploy/microvm/"
     install -m 0755 "${ROOT_DIR}/deploy/net/setup-sandbox-net.sh" "${STAGE_DIR}/deploy/net/"
     install -m 0644 "${ROOT_DIR}/deploy/bin/cordon.sudoers" "${STAGE_DIR}/deploy/cordon.sudoers"
     install -m 0755 "${ROOT_DIR}/deploy/tests/verify_sandbox_tv.sh" "${STAGE_DIR}/deploy/tests/"
@@ -113,10 +116,17 @@ if ! getent passwd cordon >/dev/null 2>&1; then
         --shell /usr/sbin/nologin cordon
 fi
 
-echo "[cordon-install] Installing network, AppArmor, sudoers, and systemd assets..."
+echo "[cordon-install] Creating MicroVM image and snapshot directories..."
+install -d -o cordon -g cordon -m 0750 \
+    /var/lib/cordon /var/lib/cordon/kernels /var/lib/cordon/images /var/lib/cordon/snapshots
+
+echo "[cordon-install] Installing network, AppArmor, MicroVM, sudoers, and systemd assets..."
 install -d "${PREFIX}/lib/cordon" "${SYSCONFDIR}/apparmor.d" "${SYSCONFDIR}/systemd/system"
 install -m 0755 "${HERE}/deploy/net/setup-sandbox-net.sh" "${PREFIX}/lib/cordon/setup-sandbox-net.sh"
 install -m 0755 "${HERE}/deploy/apparmor/install-cordon-policies.sh" "${PREFIX}/lib/cordon/install-cordon-policies.sh"
+install -d "${DATADIR}/cordon/microvm"
+install -m 0644 "${HERE}/deploy/microvm/kernel.config" "${DATADIR}/cordon/microvm/kernel.config"
+install -m 0644 "${HERE}/deploy/microvm/README.md" "${DATADIR}/cordon/microvm/README.md"
 install -m 0644 "${HERE}/deploy/apparmor/usr.local.bin.agent-shell" "${SYSCONFDIR}/apparmor.d/usr.local.bin.agent-shell"
 install -m 0644 "${HERE}/deploy/cordon.sudoers" "${PREFIX}/lib/cordon/cordon.sudoers"
 install -m 0644 "${HERE}/systemd/"*.service "${SYSCONFDIR}/systemd/system/"

@@ -21,7 +21,7 @@ This guide takes you from prerequisites to your first sandboxed run and back to 
 | `tshark` | any | Gate 5 bounded PCAP ring capture |
 | Rust toolchain | `1.89` (Edition 2024) | Matches `rust-version` in [`Cargo.toml`](../Cargo.toml) |
 
-`cordon doctor` verifies all of the above in an **18-point diagnostic report**: the 7 toolchain binaries (`bwrap`, `ip`, `iptables`, `aa-status`, `mitmproxy`, `tshark`, `rustc`) plus `kernel_apparmor_lsm`, the live gate-confinement checks `apparmor_aa_exec` and `apparmor_confinement`, the Gate 1/5 readiness checks `agent_net_netns`, `l7_proxy_ready`, and `full_five_gate_ready`, `kernel_tiocsti_disabled`, and four optional MicroVM readiness probes (`kvm_device_accessible`, `tun_device_accessible`, `microvm_vmm_binaries`, `btrfs_reflink_support`). The netns and L7 checks are non-required capability checks: when they fail, inspected and allowlist profiles fail closed to `--unshare-net` and dry-run reports the effective airgap gates instead of claiming Gate 1 or Gate 5.
+`cordon doctor` verifies all of the above in a **20-point diagnostic report**: the 7 toolchain binaries (`bwrap`, `ip`, `iptables`, `aa-status`, `mitmproxy`, `tshark`, `rustc`) plus `kernel_apparmor_lsm`, the live gate-confinement checks `apparmor_aa_exec` and `apparmor_confinement`, the Gate 1/5 readiness checks `agent_net_netns`, `l7_proxy_ready`, and `full_five_gate_ready`, `kernel_tiocsti_disabled`, and six optional MicroVM readiness probes (`kvm_device_accessible`, `tun_device_accessible`, `microvm_vmm_binaries`, `microvm_kernel_images`, `microvm_rootfs_images`, `btrfs_reflink_support`). The netns and L7 checks are non-required capability checks: when they fail, inspected and allowlist profiles fail closed to `--unshare-net` and dry-run reports the effective airgap gates instead of claiming Gate 1 or Gate 5.
 
 When the AppArmor LSM is enabled, `apparmor_aa_exec` and `apparmor_confinement`
 are required for a healthy report. The confinement check performs an offline
@@ -145,6 +145,18 @@ task deploy:l7
 This reinstalls the corrected unit, reloads systemd, restarts L7, and runs
 `/usr/bin/cordon doctor --strict` as root. It requires the existing policy file
 from `task deploy:full`; it does not replace your policy or AppArmor profiles.
+
+For MicroVM hosts, prepare the image and snapshot roots and install a system
+Firecracker binary:
+
+```bash
+task deploy:microvm
+```
+
+The sandbox supervisor cannot execute binaries from `~/.local/bin` or `/tmp`
+because the workload AppArmor profile masks the home directory and denies
+temporary-directory execution. Build a QEMU guest kernel from
+`deploy/microvm/kernel.config` before using `qemu-microvm`.
 
 If the proxy cannot bind `10.200.1.1:8080` and `ip addr show veth-host` reports
 no device even though `cordon-netns.service` is active, repair the provisioner:

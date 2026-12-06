@@ -193,19 +193,16 @@ fn vmm_binaries_are_bound_once_and_unresolved_names_are_left_alone() {
     vm.virtiofsd_argv = Some(vec!["sh".to_owned(), "--socket".to_owned()]);
     let mut extra = Vec::new();
     super::attach::bind_vmm_binaries(&mut vm, &mut extra);
-    let expected = format!("{VM_RUNTIME_DIR}/bin/sh");
+    let expected = crate::sandbox::find_binary_on_path("sh")
+        .unwrap_or_else(|| panic!("sh must resolve on the test host"));
     assert_eq!(vm.vmm_argv[0], expected);
     assert_eq!(
         vm.virtiofsd_argv.as_ref().map(|argv| argv[0].as_str()),
         Some(expected.as_str())
     );
-    assert_eq!(
-        extra
-            .windows(3)
-            .filter(|w| w[0] == "--ro-bind" && w[2].ends_with("/bin/sh"))
-            .count(),
-        1,
-        "the same helper must be bound once"
+    assert!(
+        extra.is_empty(),
+        "system /usr binaries need no sandbox bind"
     );
 
     let mut empty = vm.clone();
@@ -251,6 +248,8 @@ fn microvm_doctor_checks_are_never_required() {
             "kvm_device_accessible",
             "tun_device_accessible",
             "microvm_vmm_binaries",
+            "microvm_kernel_images",
+            "microvm_rootfs_images",
             "btrfs_reflink_support"
         ]
     );

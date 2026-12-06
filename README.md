@@ -7,7 +7,7 @@
 > [!IMPORTANT]
 > **Host validation status: CachyOS only.** The full host deployment path (system-wide install, AppArmor policy loading, `agent-net` provisioning, and `cordon-l7.service`) has only been tested on **CachyOS**. Other Linux distributions are unverified and should be treated as experimental until they pass `cordon doctor --strict` and an end-to-end allowed/blocked L7 request test.
 
-**Security-tool evaluators:** Cordon blocks pre-sandbox interpreter hijacking, unsafe root/`$HOME` read-write mounts, in-workspace `.git` hook tampering, and secret or mutating-verb egress to package registries (details in Key Security Invariants below). Run `cordon doctor` (18-point host attestation report; machine-readable via `cordon --json doctor` or `GET /api/v1/doctor`) and read the [Security Threat Model & Disclosure Policy (`SECURITY.md`)](SECURITY.md).
+**Security-tool evaluators:** Cordon blocks pre-sandbox interpreter hijacking, unsafe root/`$HOME` read-write mounts, in-workspace `.git` hook tampering, and secret or mutating-verb egress to package registries (details in Key Security Invariants below). Run `cordon doctor` (20-point host attestation report; machine-readable via `cordon --json doctor` or `GET /api/v1/doctor`) and read the [Security Threat Model & Disclosure Policy (`SECURITY.md`)](SECURITY.md).
 
 **Cordon: zero-unsafe Rust Linux execution sandbox with a reproducible Cordonfile engine and L3-L7 network inspection (netns, AppArmor, bubblewrap, L7 egress policy, PCAP). AGPL-3.0-only.**  
 *Engineered and Governed by PyCentric (`ADR-L0-SEC-02` | [Operations & Workload Guide](docs/OPERATIONS_AND_WORKLOAD_GUIDE.md))*
@@ -258,7 +258,7 @@ preflight checks.
 
 For workloads where a host-kernel exploit is in scope (binary detonation, fuzzing, untrusted root), Cordon can run the workload under a dedicated guest kernel. The VMM itself runs **inside** Gates 1-3, so guest traffic still passes through the L7 policy and PCAP gates, and live-workspace guests inherit the read-only `.git` protection. Two engines are planned: QEMU `-M microvm` (live workspace over virtio-fs) and Firecracker (sealed block images, snapshot restore).
 
-Cordon now ships the live Gate 3.5 supervisor and `cordon-guest-init` guest PID 1. QEMU `-M microvm` uses virtio-fs for live workspaces; Firecracker uses sealed ext4 images. The supervisor starts virtiofsd and the VMM inside Gates 1-3, applies the Firecracker API sequence, sends the versioned command envelope over virtio-serial or vsock, waits for the guest exit event, and cleans up run-scoped images and sockets. Prerequisites are `/dev/kvm`, the selected VMM, `virtiofsd` for QEMU, a kernel/rootfs image, and `mke2fs` for sealed workspaces. Review plans with `--dry-run` or `inspect-cmd`.
+Cordon now ships the live Gate 3.5 supervisor and `cordon-guest-init` guest PID 1. QEMU `-M microvm` uses virtio-fs for live workspaces; Firecracker uses sealed ext4 images. The supervisor starts virtiofsd and the VMM inside Gates 1-3, applies the Firecracker API sequence, sends the versioned command envelope over virtio-serial or vsock, waits for the guest exit event, and cleans up run-scoped images and sockets. Prerequisites are `/dev/kvm`, the selected VMM, `virtiofsd` for QEMU, a kernel/rootfs image, and `mke2fs` for sealed workspaces. Install creates `/var/lib/cordon/kernels`, `/var/lib/cordon/images`, and `/var/lib/cordon/snapshots`; build a QEMU-qualified kernel from [`deploy/microvm/kernel.config`](deploy/microvm/kernel.config) using [`deploy/microvm/README.md`](deploy/microvm/README.md). Review plans with `--dry-run` or `inspect-cmd`.
 
 ```bash
 # Review the plan first
@@ -395,7 +395,7 @@ The client keeps one refresh in flight, backs off after consecutive failures, di
 | `GET` | `/openapi.json` | Machine-readable OpenAPI 3.1.0 specification for all Control Plane routes and RFC 7807 error schemas |
 | `GET` | `/api/v1/profiles` | List all 6 universal workload profiles |
 | `GET` | `/api/v1/templates` | List all built-in reproducible `Cordonfile` / `Cordonfile.toml` starter templates |
-| `GET` | `/api/v1/doctor` | 18-point host kernel LSM, sandbox binary, live gate-confinement, netns, L7, and MicroVM diagnostic report (7 toolchain binaries + `kernel_apparmor_lsm` + `apparmor_aa_exec` + `apparmor_confinement` + `agent_net_netns` + `l7_proxy_ready` + `full_five_gate_ready` + `kernel_tiocsti_disabled` + non-required MicroVM readiness: `kvm_device_accessible`, `tun_device_accessible`, `microvm_vmm_binaries`, `btrfs_reflink_support`) |
+| `GET` | `/api/v1/doctor` | 20-point host kernel LSM, sandbox binary, live gate-confinement, netns, L7, and MicroVM diagnostic report (7 toolchain binaries + `kernel_apparmor_lsm` + `apparmor_aa_exec` + `apparmor_confinement` + `agent_net_netns` + `l7_proxy_ready` + `full_five_gate_ready` + `kernel_tiocsti_disabled` + non-required MicroVM readiness: `kvm_device_accessible`, `tun_device_accessible`, `microvm_vmm_binaries`, `microvm_kernel_images`, `microvm_rootfs_images`, `btrfs_reflink_support`) |
 | `GET` | `/api/v1/apparmor/{profile}` | Render AppArmor 4.0 MAC policy for `{profile}` |
 | `GET` | `/api/v1/network/{profile}` | Render `ip netns` and `iptables` commands for `{profile}` |
 | `GET` | `/api/v1/events?limit=50` | Retrieve recent structured audit telemetry events |

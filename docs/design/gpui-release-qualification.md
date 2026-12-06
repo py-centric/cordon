@@ -30,16 +30,19 @@ sudo install -d -o "$USER" -g "$(id -gn)" -m 0750 \
 
 ### QEMU guest rootfs
 
-The available Alpine and CachyOS kernels boot under `-M microvm` but do not have the required block, filesystem, and console drivers built in, so the guest cannot mount the Cordon rootfs. QEMU remains experimental in the workbench and must not be advertised as production-qualified.
+QEMU, virtiofsd, KVM, TAP, and `mke2fs` are present on the qualified host, but no Cordon guest kernel or rootfs image has been built and installed under `/var/lib/cordon/kernels` and `/var/lib/cordon/images`. The available distro kernels boot under `-M microvm` but do not have the required virtio-mmio, virtio-fs, block, filesystem, and console drivers built in, so the guest cannot mount the Cordon rootfs. QEMU remains experimental in the workbench and must not be advertised as production-qualified. Build the kernel from [`deploy/microvm/kernel.config`](../../deploy/microvm/kernel.config) before qualifying QEMU.
 
-A QEMU-qualified kernel needs at least:
+The packaged fragment [`deploy/microvm/kernel.config`](../../deploy/microvm/kernel.config) and [`deploy/microvm/README.md`](../../deploy/microvm/README.md) provide the build steps. Firecracker must be installed under `/usr/bin`, `/usr/local/bin`, or `/usr/lib/cordon`; a binary under `~/.local/bin` is masked from the sandbox, and `/tmp` execution is denied by the workload AppArmor policy. A QEMU-qualified kernel needs at least:
 
+- `CONFIG_PVH=y`
 - `CONFIG_VIRTIO_MMIO=y`
 - `CONFIG_VIRTIO_BLK=y`
 - `CONFIG_VIRTIO_CONSOLE=y`
 - `CONFIG_EXT4_FS=y`
 - `CONFIG_SERIAL_8250=y` and `CONFIG_SERIAL_8250_CONSOLE=y`
 - `CONFIG_DEVTMPFS=y`, `CONFIG_PROC_FS=y`, `CONFIG_SYSFS=y`, and `CONFIG_TMPFS=y`
+
+QEMU `-M microvm` must load a compressed `arch/x86/boot/bzImage` with a PVH note. An uncompressed Firecracker-style `vmlinux` without `CONFIG_PVH=y` fails with `Error loading uncompressed kernel without PVH ELF Note`. Install the QEMU image as `/var/lib/cordon/kernels/bzImage-microvm` and keep `vmlinux-microvm` for Firecracker.
 
 Set `CORDON_VM_VERBOSE=1` on the control plane to expose kernel boot logs while qualifying a kernel.
 

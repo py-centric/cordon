@@ -225,6 +225,17 @@ tasks:
       - sudo systemctl restart cordon-l7.service
       - sudo /usr/bin/cordon doctor --strict
 
+  deploy:microvm:
+    desc: 'Create MicroVM image/snapshot roots and install a system Firecracker binary'
+    cmds:
+      - sudo install -d -o cordon -g cordon -m 0750 /var/lib/cordon /var/lib/cordon/kernels /var/lib/cordon/images /var/lib/cordon/snapshots
+      - |
+        set -euo pipefail
+        if [ -x "${HOME}/.local/bin/firecracker" ] && [ ! -x /usr/lib/cordon/firecracker ]; then
+          sudo install -m 0755 "${HOME}/.local/bin/firecracker" /usr/lib/cordon/firecracker
+        fi
+      - /usr/bin/cordon doctor
+
   deploy:network:
     desc: 'Repair network namespace persistence and L7; interrupts existing Cordon network sessions'
     preconditions:
