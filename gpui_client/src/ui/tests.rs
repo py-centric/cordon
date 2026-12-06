@@ -89,12 +89,23 @@ fn simulator_tab_order_stays_inside_the_simulator(cx: &mut TestAppContext) {
         assert_eq!(app.active_field, Field::SimMethod);
         app.handle_key(&key("tab", gpui::Modifiers::default()), window, cx);
         assert_eq!(app.active_field, Field::SimBody);
-        app.handle_key(&key("tab", gpui::Modifiers::default()), window, cx);
+        app.handle_key(
+            &key(
+                "tab",
+                gpui::Modifiers {
+                    control: true,
+                    ..Default::default()
+                },
+            ),
+            window,
+            cx,
+        );
         assert_eq!(app.active_field, Field::SimProfile);
         app.handle_key(
             &key(
                 "tab",
                 gpui::Modifiers {
+                    control: true,
                     shift: true,
                     ..Default::default()
                 },
@@ -207,6 +218,97 @@ fn diagnostics_report_connection_state_without_the_token(cx: &mut TestAppContext
         assert!(!report.contains("super-secret-token"));
         app.tab = PanelTab::Connection;
         assert_eq!(app.tab.key(), "nav.connection");
+    });
+    result.unwrap_or_else(|e| panic!("update: {e}"));
+}
+
+#[gpui::test]
+fn inventory_filters_are_deterministic(cx: &mut TestAppContext) {
+    let api = ApiClient::new("http://127.0.0.1:1", None).unwrap_or_else(|e| panic!("api: {e}"));
+    let window = cx.add_window(|_window, cx| CordonApp::new(api, cx));
+    let result = window.update(cx, |app, _window, _cx| {
+        app.jobs = vec![
+            crate::api::Job {
+                job_id: "job-alpha".to_owned(),
+                sandbox_id: "sandbox-1".to_owned(),
+                status: crate::api::JobStatus::Running,
+                pid: Some(1),
+                exit_code: None,
+                started_at: "2026-01-01T00:00:00Z".to_owned(),
+                ended_at: None,
+                command: vec!["cargo".to_owned(), "build".to_owned()],
+            },
+            crate::api::Job {
+                job_id: "job-beta".to_owned(),
+                sandbox_id: "sandbox-2".to_owned(),
+                status: crate::api::JobStatus::Failed,
+                pid: Some(2),
+                exit_code: Some(7),
+                started_at: "2026-01-02T00:00:00Z".to_owned(),
+                ended_at: Some("2026-01-02T00:01:00Z".to_owned()),
+                command: vec!["cargo".to_owned(), "test".to_owned()],
+            },
+        ];
+        app.set_text(Field::JobSearch, "beta");
+        assert_eq!(app.filtered_jobs().len(), 1);
+        assert_eq!(app.filtered_jobs()[0].job_id, "job-beta");
+        app.set_text(Field::JobSearch, "");
+        app.job_running_only = true;
+        assert_eq!(app.filtered_jobs().len(), 1);
+        assert_eq!(app.filtered_jobs()[0].job_id, "job-alpha");
+        app.job_running_only = false;
+
+        app.events = vec![
+            serde_json::json!({"severity":"INFO","verdict":"ALLOW","profile":"ai-agent","subject":"allowed"}),
+            serde_json::json!({"severity":"CRITICAL","verdict":"BLOCK","profile":"untrusted-code","subject":"blocked"}),
+        ];
+        app.event_severity = Some("CRITICAL".to_owned());
+        assert_eq!(app.filtered_events().len(), 1);
+        assert_eq!(app.filtered_events()[0]["verdict"], "BLOCK");
+        app.event_severity = None;
+        app.event_verdict = Some("BLOCK".to_owned());
+        assert_eq!(app.filtered_events().len(), 1);
+        app.event_verdict = None;
+        app.set_text(Field::EventSearch, "allowed");
+        assert_eq!(app.filtered_events().len(), 1);
+        assert!(app.events_jsonl().contains("allowed"));
+
+        app.logs = vec!["one".to_owned(), "two".to_owned()];
+        app.set_text(Field::LogSearch, "TWO");
+        assert_eq!(app.filtered_logs(), vec!["two".to_owned()]);
+        assert_eq!(app.logs_text(), "two");
+    });
+    result.unwrap_or_else(|e| panic!("update: {e}"));
+}
+
+#[gpui::test]
+fn builder_generation_writes_config_and_command(cx: &mut TestAppContext) {
+    let api = ApiClient::new("http://127.0.0.1:1", None).unwrap_or_else(|e| panic!("api: {e}"));
+    let window = cx.add_window(|_window, cx| CordonApp::new(api, cx));
+    let result = window.update(cx, |app, _window, cx| {
+        app.form.profile = "ai-agent".to_owned();
+        app.form.name = "builder-demo".to_owned();
+        app.form.workspace = "/work".to_owned();
+        app.form.command = "/bin/bash --norc".to_owned();
+        app.builder
+            .push(
+                crate::cordonfile_builder::BuilderDirective::Mount,
+                "/data:ro",
+            )
+            .unwrap_or_else(|e| panic!("mount: {e}"));
+        app.builder
+            .push(
+                crate::cordonfile_builder::BuilderDirective::Env,
+                "TOKEN=abc",
+            )
+            .unwrap_or_else(|e| panic!("env: {e}"));
+        app.generate_cordonfile(cx);
+        let config = app.text(Field::Config);
+        assert!(config.contains("FROM ai-agent"));
+        assert!(config.contains("MOUNT \"/data:ro\""));
+        assert!(config.contains("ENV TOKEN=\"abc\""));
+        assert_eq!(app.text(Field::ConfigFormat), "cordonfile");
+        assert_eq!(app.text(Field::Command), "/bin/bash --norc");
     });
     result.unwrap_or_else(|e| panic!("update: {e}"));
 }

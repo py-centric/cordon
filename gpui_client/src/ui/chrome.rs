@@ -56,6 +56,12 @@ pub(super) fn status_bar(
                 } else {
                     app.t("status.saved")
                 })
+                .child({
+                    let (line, column) = app.active_editor().line_column();
+                    app.t("status.cursor")
+                        .replace("{}", &line.to_string())
+                        .replace("{}", &column.to_string())
+                })
                 .child(app.t("status.synced").replace("{}", &elapsed.to_string())),
         )
 }

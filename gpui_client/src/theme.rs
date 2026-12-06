@@ -1,13 +1,16 @@
 //! Constitutional light, dark, and high-contrast palettes for the workbench.
 
 use gpui::{Rgba, rgb, rgba};
+use serde::{Deserialize, Serialize};
 
 /// Theme preset shared with the Flutter companion UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum ThemePreset {
     /// Light palette.
     Light,
     /// Dark palette.
+    #[default]
     Dark,
     /// WCAG AAA high-contrast palette.
     HighContrast,

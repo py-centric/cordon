@@ -1,11 +1,12 @@
 //! Monitoring, job, snapshot, and image panels.
 
-use gpui::{AnyElement, Context, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Window, div, prelude::*};
 use serde_json::Value;
 
-use super::components::{chip, row, status_dot};
+use super::components::{button, chip, row, status_dot};
 use super::{
-    CordonApp, PanelTab, panels_assets, panels_catalog, panels_connection, panels_features,
+    CordonApp, PanelTab, panels_assets, panels_builder, panels_catalog, panels_connection,
+    panels_features, panels_metrics, panels_policy, panels_settings,
 };
 
 pub(super) fn panel(
@@ -30,7 +31,7 @@ pub(super) fn panel(
     });
     div()
         .id("monitor-panel")
-        .w(px(430.))
+        .size_full()
         .flex()
         .flex_col()
         .gap_2()
@@ -49,17 +50,22 @@ fn content(
     match app.tab {
         PanelTab::Plan => plan(app, colors),
         PanelTab::Status => status(app, colors),
-        PanelTab::Logs => logs(app, colors),
+        PanelTab::Logs => logs(app, colors, window, cx),
         PanelTab::Doctor => doctor(app, colors),
-        PanelTab::Events => panels_assets::events(app, colors),
+        PanelTab::Events => panels_assets::events(app, colors, window, cx),
         PanelTab::Snapshots => panels_assets::snapshots(app, colors, cx),
         PanelTab::Images => panels_assets::images(app, colors, cx),
-        PanelTab::Metrics => panels_features::metrics(app, colors),
+        PanelTab::Metrics => panels_metrics::metrics(app, colors),
         PanelTab::Templates => panels_catalog::templates(app, colors, cx),
         PanelTab::Gates => panels_catalog::gates(app, colors),
         PanelTab::Simulator => panels_features::simulator(app, colors, window, cx),
         PanelTab::Profiles => panels_catalog::profiles(app, colors, cx),
         PanelTab::Connection => panels_connection::connection(app, colors, cx),
+        PanelTab::Jobs => panels_assets::jobs(app, colors, window, cx),
+        PanelTab::Policy => panels_policy::policy(app, colors, cx),
+        PanelTab::About => panels_policy::about(app, colors, cx),
+        PanelTab::Builder => panels_builder::builder(app, colors, window, cx),
+        PanelTab::Settings => panels_settings::settings(app, colors, cx),
     }
 }
 
@@ -172,20 +178,76 @@ fn status(app: &CordonApp, colors: &crate::theme::Palette) -> AnyElement {
         .into_any_element()
 }
 
-fn logs(app: &CordonApp, colors: &crate::theme::Palette) -> AnyElement {
-    if app.logs.is_empty() {
-        return message(app.t("empty.logs"), colors);
-    }
+fn logs(
+    app: &mut CordonApp,
+    colors: &crate::theme::Palette,
+    window: &mut Window,
+    cx: &mut Context<CordonApp>,
+) -> AnyElement {
+    let lines = app.filtered_logs();
+    let filter = filter_row(app, super::Field::LogSearch, colors, window, cx);
+    let copy = button(
+        "copy-logs",
+        app.t("logs.copy"),
+        false,
+        !lines.is_empty(),
+        colors,
+    )
+    .on_click(cx.listener(|app, _, _, cx| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(app.logs_text()));
+        app.status = app.t("logs.copied").to_owned();
+        cx.notify();
+    }));
+    let body = if lines.is_empty() {
+        message(app.t("empty.logs"), colors)
+    } else {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .text_xs()
+            .children(
+                lines
+                    .iter()
+                    .map(|line| div().child(line.clone()).into_any_element()),
+            )
+            .into_any_element()
+    };
     div()
         .flex()
         .flex_col()
-        .gap_1()
-        .text_xs()
-        .children(
-            app.logs
-                .iter()
-                .map(|line| div().child(line.clone()).into_any_element()),
-        )
+        .gap_2()
+        .child(filter)
+        .child(div().flex().justify_between().child(copy))
+        .child(body)
+        .into_any_element()
+}
+
+pub(super) fn filter_row(
+    app: &mut CordonApp,
+    field: super::Field,
+    colors: &crate::theme::Palette,
+    window: &mut Window,
+    cx: &mut Context<CordonApp>,
+) -> AnyElement {
+    let active = app.active_field == field;
+    let fallback = app.text(field);
+    div()
+        .id(("filter", field as usize))
+        .p_2()
+        .rounded_md()
+        .bg(if active {
+            colors.selected
+        } else {
+            colors.container
+        })
+        .cursor_pointer()
+        .child(super::editor_view::editor_value(
+            app, field, window, colors, &fallback,
+        ))
+        .on_click(cx.listener(move |app, _, window, cx| {
+            app.click_field(field, window, cx);
+        }))
         .into_any_element()
 }
 

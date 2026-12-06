@@ -1,10 +1,11 @@
 //! Derived state helpers for the workbench.
 use std::time::Duration;
 
-use crate::api::Profile;
-use crate::i18n::tr;
-
+use crate::api::{Job, Profile};
+use crate::i18n::{Locale, tr};
 use crate::model::{BACKENDS, CONFIG_FORMATS, DISK_MODES, SandboxRecord};
+use crate::settings::Density;
+use crate::theme::ThemePreset;
 use serde_json::Value;
 
 use super::{CordonApp, Field, PanelTab};
@@ -22,11 +23,68 @@ impl CordonApp {
     /// Cycles light, dark, and high-contrast themes.
     pub(crate) fn cycle_theme(&mut self) {
         self.theme = self.theme.next();
+        self.persist_settings();
+    }
+
+    /// Selects a theme and persists it.
+    pub(crate) fn set_theme(&mut self, theme: ThemePreset) {
+        self.theme = theme;
+        self.persist_settings();
     }
 
     /// Cycles EN, AF, and ZU locales.
     pub(crate) fn cycle_locale(&mut self) {
         self.locale = self.locale.next();
+        self.persist_settings();
+    }
+
+    /// Selects a locale and persists it.
+    pub(crate) fn set_locale(&mut self, locale: Locale) {
+        self.locale = locale;
+        self.persist_settings();
+    }
+
+    /// Cycles compact, comfortable, and spacious density.
+    pub(crate) fn cycle_density(&mut self) {
+        self.settings.density = self.settings.density.next();
+        self.persist_settings();
+    }
+
+    /// Selects density and persists it.
+    pub(crate) fn set_density(&mut self, density: Density) {
+        self.settings.density = density;
+        self.persist_settings();
+    }
+
+    /// Changes the base font size within supported bounds.
+    pub(crate) fn adjust_font_size(&mut self, delta: f32) {
+        self.settings.font_size = (self.settings.font_size + delta).clamp(10.0, 24.0);
+        self.persist_settings();
+    }
+
+    /// Changes the multiline tab width within supported bounds.
+    pub(crate) fn adjust_tab_size(&mut self, delta: i8) {
+        let next = i16::from(self.settings.tab_size) + i16::from(delta);
+        self.settings.tab_size = u8::try_from(next.clamp(1, 8)).unwrap_or(2);
+        self.persist_settings();
+    }
+
+    /// Toggles the editor line-number gutter.
+    pub(crate) fn toggle_line_numbers(&mut self) {
+        self.settings.show_line_numbers = !self.settings.show_line_numbers;
+        self.persist_settings();
+    }
+
+    /// Toggles soft wrapping in multiline editors.
+    pub(crate) fn toggle_soft_wrap(&mut self) {
+        self.settings.soft_wrap = !self.settings.soft_wrap;
+        self.persist_settings();
+    }
+
+    /// Resets pane ratios to their defaults.
+    pub(crate) fn reset_panes(&mut self) {
+        self.settings.panes = crate::settings::PaneRatios::default();
+        self.persist_settings();
     }
 
     /// Cycles the monitoring tabs.
@@ -68,6 +126,108 @@ impl CordonApp {
 
     pub(crate) fn filtered_sandboxes(&self) -> Vec<SandboxRecord> {
         filter_sandboxes(&self.sandboxes, self.search.text())
+    }
+
+    pub(crate) fn filtered_jobs(&self) -> Vec<Job> {
+        let query = self.text(Field::JobSearch).trim().to_lowercase();
+        let mut jobs = self
+            .jobs
+            .iter()
+            .filter(|job| !self.job_running_only || job.status == crate::api::JobStatus::Running)
+            .filter(|job| {
+                query.is_empty()
+                    || job.job_id.to_lowercase().contains(&query)
+                    || job.sandbox_id.to_lowercase().contains(&query)
+                    || job.status.label().contains(&query)
+                    || job.command.join(" ").to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        jobs.sort_by(|left, right| right.started_at.cmp(&left.started_at));
+        jobs
+    }
+
+    pub(crate) fn filtered_events(&self) -> Vec<Value> {
+        let query = self.text(Field::EventSearch).trim().to_lowercase();
+        self.events
+            .iter()
+            .filter(|event| {
+                let field = |key: &str| {
+                    event
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_lowercase()
+                };
+                (query.is_empty()
+                    || field("subject").contains(&query)
+                    || field("profile").contains(&query)
+                    || field("severity").contains(&query)
+                    || field("verdict").contains(&query)
+                    || field("event_id").contains(&query)
+                    || field("details").contains(&query))
+                    && self
+                        .event_severity
+                        .as_ref()
+                        .is_none_or(|severity| field("severity") == severity.to_lowercase())
+                    && self
+                        .event_verdict
+                        .as_ref()
+                        .is_none_or(|verdict| field("verdict") == verdict.to_lowercase())
+                    && self
+                        .event_profile
+                        .as_ref()
+                        .is_none_or(|profile| field("profile") == profile.to_lowercase())
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn filtered_logs(&self) -> Vec<String> {
+        let query = self.text(Field::LogSearch).trim().to_lowercase();
+        self.logs
+            .iter()
+            .filter(|line| query.is_empty() || line.to_lowercase().contains(&query))
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn events_jsonl(&self) -> String {
+        self.filtered_events()
+            .iter()
+            .filter_map(|event| serde_json::to_string(event).ok())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    pub(crate) fn logs_text(&self) -> String {
+        self.filtered_logs().join("\n")
+    }
+
+    pub(crate) fn policy_profile_options(&self) -> Vec<String> {
+        if self.profiles.is_empty() {
+            vec!["ai-agent".to_owned(), "untrusted-code".to_owned()]
+        } else {
+            self.profiles
+                .iter()
+                .map(|profile| profile.name.clone())
+                .collect()
+        }
+    }
+
+    pub(crate) fn restore_ready(&self, name: &str) -> Result<(), String> {
+        if !self.snapshots.iter().any(|snapshot| snapshot.name == name) {
+            return Err(format!(
+                "snapshot '{name}' is not present on the control plane"
+            ));
+        }
+        if self.text(Field::VmKernel).trim().is_empty() {
+            return Err("restore requires a kernel image for the selected sandbox".to_owned());
+        }
+        if self.text(Field::VmBackend) != "firecracker" {
+            return Err("snapshot restore requires the firecracker backend".to_owned());
+        }
+        Ok(())
     }
 }
 
@@ -169,112 +329,5 @@ fn poll_delay_for(failures: u32) -> Duration {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::i18n::Locale;
-    use crate::theme::ThemePreset;
-
-    fn record(name: &str, profile: &str, id: &str) -> SandboxRecord {
-        SandboxRecord {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            profile: profile.to_owned(),
-            workspace: ".".to_owned(),
-            command: vec!["true".to_owned()],
-            memory_limit_mb: None,
-            cpu_quota_percent: None,
-            pids_max: None,
-            status: crate::model::SandboxStatus::Configured,
-            config_content: None,
-            config_format: None,
-            microvm: None,
-            last_error: None,
-            created_at: String::new(),
-            updated_at: String::new(),
-        }
-    }
-
-    fn profile(name: &str) -> Profile {
-        Profile {
-            name: name.to_owned(),
-            description: String::new(),
-            filesystem_mode: None,
-            network_mode: None,
-            protect_git_dir: None,
-        }
-    }
-
-    #[test]
-    fn tabs_wrap_in_both_directions() {
-        assert_eq!(tab_after(PanelTab::Plan, 1), PanelTab::Status);
-        assert_eq!(tab_after(PanelTab::Plan, -1), PanelTab::Connection);
-        assert_eq!(tab_after(PanelTab::Profiles, 1), PanelTab::Connection);
-        assert_eq!(tab_after(PanelTab::Connection, 1), PanelTab::Plan);
-    }
-
-    #[test]
-    fn polling_backoff_is_bounded() {
-        assert_eq!(poll_delay_for(0), Duration::from_secs(5));
-        assert_eq!(poll_delay_for(1), Duration::from_secs(10));
-        assert_eq!(poll_delay_for(4), Duration::from_secs(60));
-        assert_eq!(poll_delay_for(99), Duration::from_secs(60));
-    }
-
-    #[test]
-    fn profile_and_backend_options_follow_inventory_and_capabilities() {
-        assert_eq!(
-            select_options_for(Field::Profile, &[], ""),
-            vec![
-                "ai-agent",
-                "untrusted-code",
-                "package-build",
-                "network-audit",
-                "airgapped"
-            ]
-        );
-        assert_eq!(
-            select_options_for(Field::Profile, &[profile("custom")], ""),
-            vec!["custom"]
-        );
-        let backends = select_options_for(Field::VmBackend, &[], "");
-        assert!(backends.contains(&"firecracker".to_owned()));
-        assert!(!backends.contains(&"native-bwrap".to_owned()));
-        let firecracker = select_options_for(Field::VmDisk, &[], "firecracker");
-        assert!(!firecracker.contains(&"virtio-fs-live".to_owned()));
-        let qemu = select_options_for(Field::VmDisk, &[], "qemu-microvm");
-        assert!(!qemu.contains(&"snapshot-restore".to_owned()));
-        let krun = select_options_for(Field::VmDisk, &[], "krun");
-        assert_eq!(krun, vec!["virtio-fs-live"]);
-        assert!(
-            select_options_for(Field::ConfigFormat, &[], "").contains(&"cordonfile".to_owned())
-        );
-        assert_eq!(
-            select_options_for(Field::SimMethod, &[], ""),
-            vec!["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]
-        );
-        assert!(select_options_for(Field::Name, &[], "").is_empty());
-    }
-
-    #[test]
-    fn theme_labels_are_localized() {
-        assert_eq!(theme_label_for(ThemePreset::Light, Locale::En), "Light");
-        assert_eq!(
-            theme_label_for(ThemePreset::HighContrast, Locale::En),
-            "High Contrast (7:1)"
-        );
-        assert!(!theme_label_for(ThemePreset::Dark, Locale::Af).is_empty());
-    }
-
-    #[test]
-    fn search_matches_name_profile_and_id() {
-        let records = vec![
-            record("demo", "ai-agent", "id-1"),
-            record("build", "package-build", "id-2"),
-        ];
-        assert_eq!(filter_sandboxes(&records, "").len(), 2);
-        assert_eq!(filter_sandboxes(&records, "DEMO")[0].id, "id-1");
-        assert_eq!(filter_sandboxes(&records, "package")[0].id, "id-2");
-        assert_eq!(filter_sandboxes(&records, "id-1")[0].name, "demo");
-        assert!(filter_sandboxes(&records, "missing").is_empty());
-    }
-}
+#[path = "state_tests.rs"]
+mod tests;

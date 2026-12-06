@@ -5,7 +5,7 @@ use gpui::{AnyElement, Context, Role, Window, div, prelude::*, px};
 use crate::model::SandboxRecord;
 
 use super::components::{button, chip, section, status_dot};
-use super::{CordonApp, Field, TextEditor};
+use super::{CordonApp, Field, editor_view};
 
 pub(super) fn sandbox_list(
     app: &mut CordonApp,
@@ -76,7 +76,7 @@ pub(super) fn sandbox_list(
 
     div()
         .id("sandbox-list")
-        .w(px(320.))
+        .size_full()
         .flex()
         .flex_col()
         .gap_2()
@@ -271,25 +271,15 @@ fn field_row(
     app: &mut CordonApp,
     field: Field,
     colors: &crate::theme::Palette,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<CordonApp>,
     enabled: bool,
 ) -> AnyElement {
     let active = app.active_field == field;
     let enabled = enabled && (!field.is_microvm() || app.form.microvm_enabled);
-    let text = if active {
-        app.editors
-            .get(&field)
-            .map_or_else(String::new, TextEditor::display_text)
-    } else {
-        app.text(field)
-    };
-    let value = if text.is_empty() {
-        app.t("form.empty").to_owned()
-    } else {
-        text
-    };
-    let aria = format!("{}: {}", app.t(field.label_key()), value);
+    let fallback = app.text(field);
+    let aria = format!("{}: {}", app.t(field.label_key()), fallback);
+    let editor_value = editor_view::editor_value(app, field, window, colors, &fallback);
     div()
         .id(("field", field as usize))
         .role(Role::Button)
@@ -316,10 +306,9 @@ fn field_row(
             div()
                 .id(("field-value", field as usize))
                 .text_sm()
-                .whitespace_normal()
                 .max_h(px(180.))
                 .overflow_y_scroll()
-                .child(value),
+                .child(editor_value),
         )
         .on_click(cx.listener(move |app, _, window, cx| {
             if enabled {

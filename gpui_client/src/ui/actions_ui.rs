@@ -27,7 +27,53 @@ impl CordonApp {
             },
             move |app, cx, job| {
                 app.status = app.t("status.snapshot_started").replace("{}", &job.job_id);
+                app.snapshot_job = Some(job);
                 app.tab = PanelTab::Snapshots;
+                app.refresh_async(cx, false);
+            },
+        );
+    }
+
+    /// Restores a snapshot into the selected sandbox and starts it.
+    pub(crate) fn restore_snapshot(&mut self, name: String, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_id.clone() else {
+            self.error = Some(self.t("status.select_snapshot").to_owned());
+            return;
+        };
+        self.apply_snapshot(&name);
+        self.sync_form();
+        if let Err(error) = self.restore_ready(&name) {
+            self.error = Some(error);
+            return;
+        }
+        if let Err(error) = self.form.validate() {
+            self.error = Some(error);
+            return;
+        }
+        let form = self.form.clone();
+        let revision = self.form_revision;
+        self.spawn_action(
+            cx,
+            {
+                let id = id.clone();
+                move |api| {
+                    let record = api.update_sandbox(&id, &form, None)?;
+                    let job = api.run_sandbox(&id)?;
+                    Ok((record, job))
+                }
+            },
+            move |app, cx, (record, job)| {
+                let loaded = SandboxForm::from_record(&record);
+                if app.form_revision == revision {
+                    app.load_form(loaded.clone());
+                }
+                app.loaded = loaded;
+                app.selected_id = Some(id.clone());
+                app.snapshot_job = Some(job.clone());
+                app.job = Some(job);
+                app.tab = PanelTab::Logs;
+                app.status = app.t("status.restore_started").to_owned();
+                app.refresh_job_async(cx, &id);
                 app.refresh_async(cx, false);
             },
         );
@@ -127,6 +173,7 @@ impl CordonApp {
             }
             ConfirmAction::DiscardAndSelect(id) => self.do_select(&id, cx),
             ConfirmAction::DiscardAndNew => self.do_new(),
+            ConfirmAction::RestoreSnapshot(name) => self.restore_snapshot(name, cx),
         }
     }
 
@@ -176,6 +223,52 @@ impl CordonApp {
         self.form.microvm_enabled = enabled;
     }
 
+    /// Loads rendered AppArmor and network policy for the selected profile.
+    pub(crate) fn load_policy(&mut self, cx: &mut Context<Self>) {
+        let profile = self.policy_profile.clone();
+        self.spawn_action(
+            cx,
+            move |api| Ok((api.apparmor_policy(&profile), api.network_policy(&profile))),
+            |app, _cx, (apparmor, network)| {
+                match apparmor {
+                    Ok(text) => app.policy_text = Some(text),
+                    Err(error) => app.error = Some(error),
+                }
+                match network {
+                    Ok(text) => app.network_text = Some(text),
+                    Err(error) => app.error = Some(error),
+                }
+                app.tab = PanelTab::Policy;
+                app.status = app.t("status.policy").to_owned();
+            },
+        );
+    }
+
+    /// Selects the profile used by the policy inspector.
+    pub(crate) fn select_policy_profile(&mut self, profile: String, cx: &mut Context<Self>) {
+        self.policy_profile = profile;
+        self.load_policy(cx);
+    }
+
+    /// Loads service metadata and the OpenAPI document.
+    pub(crate) fn load_about(&mut self, cx: &mut Context<Self>) {
+        self.spawn_action(
+            cx,
+            |api| Ok((api.meta(), api.openapi())),
+            |app, _cx, (meta, openapi)| {
+                match meta {
+                    Ok(value) => app.meta = Some(value),
+                    Err(error) => app.error = Some(error),
+                }
+                match openapi {
+                    Ok(value) => app.openapi = Some(value),
+                    Err(error) => app.error = Some(error),
+                }
+                app.tab = PanelTab::About;
+                app.status = app.t("status.about").to_owned();
+            },
+        );
+    }
     /// Loads the host doctor report.
     pub(crate) fn load_doctor(&mut self, cx: &mut Context<Self>) {
         self.spawn_action(

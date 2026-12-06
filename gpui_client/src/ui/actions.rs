@@ -20,6 +20,8 @@ struct RefreshData {
     snapshots: Result<Vec<SnapshotInfo>, String>,
     images: Result<Vec<ImageInfo>, String>,
     events: Result<Vec<Value>, String>,
+    jobs: Result<Vec<crate::api::Job>, String>,
+    meta: Result<Value, String>,
 }
 
 impl RefreshData {
@@ -34,6 +36,8 @@ impl RefreshData {
             snapshots: api.snapshots(),
             images: api.images(),
             events: api.events(),
+            jobs: api.jobs(),
+            meta: api.meta(),
         }
     }
 }
@@ -133,6 +137,19 @@ impl CordonApp {
         match data.events {
             Ok(value) => self.events = value,
             Err(err) => errors.push(err),
+        }
+        match data.jobs {
+            Ok(value) => self.jobs = value,
+            Err(err) => errors.push(err),
+        }
+        match data.meta {
+            Ok(value) => self.meta = Some(value),
+            Err(err) => errors.push(err),
+        }
+        if let Some(current) = &self.snapshot_job
+            && let Some(updated) = self.jobs.iter().find(|job| job.job_id == current.job_id)
+        {
+            self.snapshot_job = Some(updated.clone());
         }
         self.last_refresh = Instant::now();
         if errors.is_empty() {

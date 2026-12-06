@@ -41,7 +41,7 @@ fn spawn_mock() -> (String, std::thread::JoinHandle<()>) {
         .local_addr()
         .unwrap_or_else(|e| panic!("addr: {e}"));
     let handle = std::thread::spawn(move || {
-        for _ in 0..32 {
+        for _ in 0..64 {
             let Ok((mut stream, _)) = listener.accept() else {
                 break;
             };
@@ -91,6 +91,17 @@ fn spawn_mock() -> (String, std::thread::JoinHandle<()>) {
                 "{\"snapshots\":[{\"name\":\"warm-01\",\"directory\":\"/snap/warm-01\",\"vm_state_bytes\":1,\"memory_bytes\":2,\"modified_at\":null}]}".to_owned()
             } else if path == "/api/v1/images" {
                 "{\"images\":[{\"kind\":\"kernel\",\"path\":\"/boot/vmlinux\",\"name\":\"vmlinux\",\"size_bytes\":3}]}".to_owned()
+            } else if path == "/api/v1/jobs" {
+                format!("[{}]", job_json())
+            } else if path == "/api/v1/meta" {
+                "{\"service\":\"cordon\",\"version\":\"1.0.0\",\"licence\":\"AGPL-3.0-only\",\"corresponding_source\":\"https://example.invalid/source\"}".to_owned()
+            } else if path == "/openapi.json" {
+                "{\"info\":{\"title\":\"Cordon\",\"version\":\"1.0.0\"},\"paths\":{\"/health\":{}}}"
+                    .to_owned()
+            } else if path.starts_with("/api/v1/apparmor/") {
+                "profile cordon_ai_agent /usr/bin/bwrap".to_owned()
+            } else if path.starts_with("/api/v1/network/") {
+                "ip netns add agent-net".to_owned()
             } else if path.contains("/events") && first.starts_with("GET") {
                 if path.starts_with("/api/v1/events") {
                     "{\"events\":[]}".to_owned()
@@ -193,6 +204,28 @@ fn client_covers_crud_runtime_monitoring_and_inventory() {
     );
     assert!(client.delete_snapshot("warm-01").is_ok());
     assert_eq!(client.images().unwrap_or_default()[0].kind, "kernel");
+    assert_eq!(client.jobs().unwrap_or_default()[0].job_id, "job-1");
+    assert_eq!(
+        client
+            .meta()
+            .unwrap_or_default()
+            .get("licence")
+            .and_then(serde_json::Value::as_str),
+        Some("AGPL-3.0-only")
+    );
+    assert!(client.openapi().is_ok());
+    assert!(
+        client
+            .apparmor_policy("ai-agent")
+            .unwrap_or_default()
+            .contains("cordon_ai_agent")
+    );
+    assert!(
+        client
+            .network_policy("ai-agent")
+            .unwrap_or_default()
+            .contains("agent-net")
+    );
     assert_eq!(client.base(), base.trim_end_matches('/'));
     drop(handle);
 }

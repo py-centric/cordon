@@ -3,10 +3,14 @@
 //! English is the complete table. Afrikaans and Zulu override shared surfaces
 //! and fall back to English for GPUI-only operational labels.
 
+use serde::{Deserialize, Serialize};
+
 /// Interface locale.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum Locale {
     /// English.
+    #[default]
     En,
     /// Afrikaans.
     Af,
@@ -67,6 +71,11 @@ const EN: &[(&str, &str)] = &[
     ),
     ("nav.profiles", "Profiles"),
     ("nav.connection", "Connection"),
+    ("nav.jobs", "Jobs"),
+    ("nav.policy", "Policy"),
+    ("nav.about", "About"),
+    ("nav.builder", "Builder"),
+    ("nav.settings", "Settings"),
     ("nav.plan", "Plan"),
     ("nav.status", "Status"),
     ("nav.logs", "Logs"),
@@ -90,12 +99,15 @@ const EN: &[(&str, &str)] = &[
     ("toolbar.doctor", "Doctor"),
     ("toolbar.events", "Events"),
     ("toolbar.restore", "Restore"),
+    ("toolbar.restore_run", "Restore & Run"),
+    ("snapshots.progress", "Snapshot job {}"),
     ("toolbar.use", "Use"),
     ("toolbar.retry", "Retry"),
     ("toolbar.theme", "Theme"),
     ("toolbar.locale", "Language"),
     ("status.unsaved", "unsaved changes"),
     ("status.saved", "saved"),
+    ("status.cursor", "Ln {}, Col {}"),
     ("status.synced", "synced {}s ago"),
     ("status.connecting", "Connecting to the control plane..."),
     ("status.select_save", "Select a sandbox before saving."),
@@ -114,6 +126,7 @@ const EN: &[(&str, &str)] = &[
         "status.snapshot_name_required",
         "Enter a snapshot name in the MicroVM form.",
     ),
+    ("status.restore_started", "Snapshot restore started."),
     ("status.save_before_run", "Save changes before running."),
     ("status.sandbox_missing", "Sandbox '{}' no longer exists."),
     ("status.busy", "syncing..."),
@@ -152,6 +165,10 @@ const EN: &[(&str, &str)] = &[
         "Delete sandbox '{}'? This cannot be undone.",
     ),
     ("confirm.delete_snapshot", "Delete snapshot '{}'?"),
+    (
+        "confirm.restore_snapshot",
+        "Restore snapshot '{}' into the selected sandbox and run it?",
+    ),
     (
         "confirm.discard_select",
         "Discard unsaved changes and select '{}'?",
@@ -204,12 +221,100 @@ const EN: &[(&str, &str)] = &[
         "No kernel or rootfs images found in allowlisted roots.",
     ),
     ("empty.templates", "No reproducible templates loaded."),
+    ("empty.jobs", "No jobs recorded yet."),
+    ("jobs.running_only", "Running only"),
+    ("jobs.select", "Select sandbox"),
+    ("events.copy", "Copy filtered JSONL"),
+    ("events.copied", "Filtered audit events copied."),
+    ("logs.copy", "Copy filtered logs"),
+    ("logs.copied", "Filtered logs copied."),
+    ("builder.title", "Cordonfile Builder"),
+    (
+        "builder.note",
+        "Add structured directives, then generate the Cordonfile text. The raw editor remains authoritative until you apply it.",
+    ),
+    ("builder.value", "Value"),
+    ("builder.mount", "Mount"),
+    ("builder.mask", "Mask binary"),
+    ("builder.mask_dir", "Mask directory"),
+    ("builder.env", "Environment"),
+    ("builder.allow_domain", "Allow domain"),
+    ("builder.deny_domain", "Deny domain"),
+    ("builder.allow_bin", "Allow binary"),
+    ("builder.allow_group", "Allow group"),
+    ("builder.mount_group", "Mount group"),
+    ("builder.cmd", "Command"),
+    ("builder.add", "Add"),
+    ("builder.remove", "Remove"),
+    ("builder.generate", "Generate Cordonfile"),
+    ("builder.load", "Load from Cordonfile"),
+    ("builder.added", "Builder entry added."),
+    ("builder.removed", "Builder entry removed."),
+    (
+        "builder.generated",
+        "Cordonfile generated from the structured draft.",
+    ),
+    ("builder.loaded", "Builder loaded from the Cordonfile."),
+    (
+        "builder.microvm_conflict",
+        "Disable the MicroVM block before generating a Cordonfile.",
+    ),
+    ("policy.title", "Rendered Policy"),
+    ("policy.apparmor", "AppArmor"),
+    ("policy.network", "Network"),
+    ("policy.profile", "Profile"),
+    ("policy.load", "Load policy"),
+    ("policy.copy", "Copy rendered policy"),
+    ("policy.copied", "Rendered policy copied."),
+    (
+        "policy.empty",
+        "Choose a profile and load its rendered AppArmor or network policy.",
+    ),
+    (
+        "policy.note",
+        "Rendered from the profile catalog. It is not a live kernel or firewall dump.",
+    ),
+    ("about.title", "About Cordon"),
+    ("about.service", "Service"),
+    ("about.version", "Version"),
+    ("about.licence", "Licence"),
+    ("about.source", "Corresponding source"),
+    ("about.openapi", "OpenAPI"),
+    ("about.openapi_paths", "{} paths"),
+    ("about.api", "API base"),
+    ("about.reload", "Reload metadata"),
+    ("about.copy_source", "Copy source URL"),
+    ("about.copied", "Corresponding source copied."),
+    (
+        "about.attribution",
+        "Developed by PyCentric. Engine licensed AGPL-3.0-only.",
+    ),
+    ("status.policy", "Rendered policy loaded."),
+    ("status.about", "Service metadata loaded."),
     ("health.online", "API {}"),
     ("health.readiness", "readiness"),
     ("health.jobs", "{} job(s)"),
     ("theme.light", "Light"),
     ("theme.dark", "Dark"),
     ("theme.high_contrast", "High Contrast (7:1)"),
+    ("settings.title", "Workbench Settings"),
+    ("settings.theme", "Theme"),
+    ("settings.locale", "Language"),
+    ("settings.density", "Density"),
+    ("settings.density_compact", "Compact"),
+    ("settings.density_comfortable", "Comfortable"),
+    ("settings.density_spacious", "Spacious"),
+    ("settings.font_size", "Base font size"),
+    ("settings.tab_size", "Tab width (spaces)"),
+    ("settings.line_numbers_on", "Line numbers: on"),
+    ("settings.line_numbers_off", "Line numbers: off"),
+    ("settings.soft_wrap_on", "Soft wrap: on"),
+    ("settings.soft_wrap_off", "Soft wrap: off"),
+    ("settings.reset_panes", "Reset pane sizes"),
+    ("settings.path", "Settings file"),
+    ("settings.persisted", "Changes are saved immediately."),
+    ("settings.saved", "Workbench settings saved."),
+    ("settings.save_failed", "Could not save workbench settings"),
     ("gates.title", "5-Gate Rail"),
     ("gates.gate1.title", "Gate 1: Network Namespace & iptables"),
     (
@@ -276,53 +381,9 @@ const EN: &[(&str, &str)] = &[
 
 use crate::i18n_locales::{AF, ZU};
 
-/// Translates a key, falling back to English and then the key itself.
-#[must_use]
-pub fn tr(locale: Locale, key: &'static str) -> &'static str {
-    let table = match locale {
-        Locale::En => EN,
-        Locale::Af => AF,
-        Locale::Zu => ZU,
-    };
-    lookup(table, key)
-        .or_else(|| lookup(EN, key))
-        .unwrap_or(key)
-}
-
-fn lookup(table: &'static [(&'static str, &'static str)], key: &str) -> Option<&'static str> {
-    table
-        .iter()
-        .find(|(candidate, _)| *candidate == key)
-        .map(|(_, value)| *value)
-}
+mod lookup;
+pub use lookup::tr;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn overlays_have_no_unknown_keys_and_every_key_resolves() {
-        for (key, _) in AF.iter().chain(ZU.iter()) {
-            assert!(lookup(EN, key).is_some(), "unknown overlay key: {key}");
-        }
-        for (key, value) in EN {
-            assert!(!value.is_empty(), "empty English value for {key}");
-            for locale in [Locale::En, Locale::Af, Locale::Zu] {
-                assert!(!tr(locale, key).is_empty(), "missing {key} for {locale:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn locales_cycle_and_known_keys_translate() {
-        assert_eq!(Locale::En.next(), Locale::Af);
-        assert_eq!(Locale::Af.next(), Locale::Zu);
-        assert_eq!(Locale::Zu.next(), Locale::En);
-        assert_eq!(Locale::En.code(), "EN");
-        assert_eq!(tr(Locale::En, "nav.gates"), "5-Gate Rail");
-        assert_eq!(tr(Locale::Af, "nav.gates"), "5-Hek Argitektuur");
-        assert_eq!(tr(Locale::Zu, "nav.gates"), "Umgudu Wamasango Ayi-5");
-        assert_eq!(tr(Locale::Af, "toolbar.run"), "Hardloop");
-        assert_eq!(tr(Locale::Af, "missing.key"), "missing.key");
-    }
-}
+#[path = "i18n_tests.rs"]
+mod tests;

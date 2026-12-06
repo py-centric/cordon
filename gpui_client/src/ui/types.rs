@@ -53,6 +53,14 @@ pub enum Field {
     SimMethod,
     /// Simulator body.
     SimBody,
+    /// Job inventory filter.
+    JobSearch,
+    /// Audit event filter.
+    EventSearch,
+    /// Log filter.
+    LogSearch,
+    /// Cordonfile builder entry input.
+    BuilderInput,
 }
 
 impl Field {
@@ -95,6 +103,16 @@ impl Field {
         )
     }
 
+    /// True for read-only list filters.
+    pub const fn is_filter(self) -> bool {
+        matches!(self, Self::JobSearch | Self::EventSearch | Self::LogSearch)
+    }
+
+    /// True for the Cordonfile builder input.
+    pub const fn is_builder(self) -> bool {
+        matches!(self, Self::BuilderInput)
+    }
+
     /// Translation key for the field label.
     pub const fn label_key(self) -> &'static str {
         match self {
@@ -122,6 +140,10 @@ impl Field {
             Self::SimUrl => "field.sim_url",
             Self::SimMethod => "field.sim_method",
             Self::SimBody => "field.sim_body",
+            Self::JobSearch => "field.search",
+            Self::EventSearch => "field.search",
+            Self::LogSearch => "field.search",
+            Self::BuilderInput => "builder.value",
         }
     }
 
@@ -177,11 +199,21 @@ pub enum PanelTab {
     Profiles,
     /// Connection and diagnostics.
     Connection,
+    /// Global job inventory.
+    Jobs,
+    /// Rendered AppArmor and network policy.
+    Policy,
+    /// Service metadata and licence.
+    About,
+    /// Structured Cordonfile builder.
+    Builder,
+    /// Persisted workbench customization.
+    Settings,
 }
 
 impl PanelTab {
     /// All tabs.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 18] = [
         Self::Plan,
         Self::Status,
         Self::Logs,
@@ -195,6 +227,11 @@ impl PanelTab {
         Self::Simulator,
         Self::Profiles,
         Self::Connection,
+        Self::Jobs,
+        Self::Policy,
+        Self::About,
+        Self::Builder,
+        Self::Settings,
     ];
 
     /// Translation key.
@@ -213,6 +250,33 @@ impl PanelTab {
             Self::Simulator => "nav.simulator",
             Self::Profiles => "nav.profiles",
             Self::Connection => "nav.connection",
+            Self::Jobs => "nav.jobs",
+            Self::Policy => "nav.policy",
+            Self::About => "nav.about",
+            Self::Builder => "nav.builder",
+            Self::Settings => "nav.settings",
+        }
+    }
+}
+
+/// Rendered policy view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PolicyView {
+    /// AppArmor profile text.
+    AppArmor,
+    /// Network namespace and firewall commands.
+    Network,
+}
+
+impl PolicyView {
+    /// All policy views.
+    pub const ALL: [Self; 2] = [Self::AppArmor, Self::Network];
+
+    /// Translation key.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::AppArmor => "policy.apparmor",
+            Self::Network => "policy.network",
         }
     }
 }
@@ -267,6 +331,8 @@ pub enum ConfirmAction {
     DiscardAndSelect(String),
     /// Discard edits and start a new form.
     DiscardAndNew,
+    /// Restore a named snapshot into the selected sandbox and run it.
+    RestoreSnapshot(String),
 }
 
 impl ConfirmAction {
@@ -277,78 +343,13 @@ impl ConfirmAction {
             Self::DeleteSnapshot(name) => tr(locale, "confirm.delete_snapshot").replace("{}", name),
             Self::DiscardAndSelect(id) => tr(locale, "confirm.discard_select").replace("{}", id),
             Self::DiscardAndNew => tr(locale, "confirm.discard_new").to_owned(),
+            Self::RestoreSnapshot(name) => {
+                tr(locale, "confirm.restore_snapshot").replace("{}", name)
+            }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn simulator_fields_are_disjoint_from_sandbox_fields() {
-        for field in Field::SIM_ALL {
-            assert!(field.is_simulator());
-            assert!(!Field::ALL.contains(&field));
-            assert!(!field.label_key().is_empty());
-            assert!(field.label_key().starts_with("field."));
-        }
-        for field in Field::ALL {
-            assert!(!field.is_simulator());
-            assert!(field.label_key().starts_with("field."));
-        }
-    }
-
-    #[test]
-    fn field_flags_and_tab_keys_are_complete() {
-        assert!(Field::Config.multiline());
-        assert!(Field::SimBody.multiline());
-        assert!(!Field::Name.multiline());
-        for field in [
-            Field::VmBackend,
-            Field::VmCpus,
-            Field::VmMemory,
-            Field::VmDisk,
-            Field::VmKernel,
-            Field::VmRootfs,
-            Field::VmSnapshot,
-            Field::VmDiskIops,
-            Field::VmDiskMib,
-            Field::VmNetMbit,
-        ] {
-            assert!(field.is_microvm());
-        }
-        assert!(!Field::Name.is_microvm());
-        for tab in PanelTab::ALL {
-            assert!(tab.key().starts_with("nav."));
-        }
-    }
-
-    #[test]
-    fn simulator_presets_are_well_formed() {
-        for preset in [
-            SimulatorPreset::AllowLlm,
-            SimulatorPreset::BlockDoh,
-            SimulatorPreset::BlockPyPi,
-            SimulatorPreset::BlockSecret,
-        ] {
-            let (url, method, body) = preset.values();
-            assert!(url.starts_with("https://"));
-            assert!(!method.is_empty());
-            assert_eq!(method, method.to_uppercase());
-            assert!(preset.label_key().starts_with("sim.preset_"));
-            if preset == SimulatorPreset::BlockSecret {
-                assert!(body.contains("Authorization: Bearer "));
-            }
-        }
-    }
-
-    #[test]
-    fn confirmation_prompts_substitute_the_target() {
-        let prompt = ConfirmAction::DeleteSandbox("sandbox-1".to_owned()).prompt(Locale::En);
-        assert!(prompt.contains("sandbox-1"));
-        assert!(!prompt.contains("{}"));
-        let prompt = ConfirmAction::DiscardAndNew.prompt(Locale::Af);
-        assert!(!prompt.is_empty());
-    }
-}
+#[path = "types_tests.rs"]
+mod tests;
