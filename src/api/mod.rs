@@ -304,7 +304,7 @@ impl CordonControlPlane {
         Ok(decision)
     }
 
-    /// Runs the 18-point kernel/network/MicroVM doctor diagnostic check through [`SandboxCompilerPort`].
+    /// Runs the 20-point kernel/network/MicroVM doctor diagnostic check through [`SandboxCompilerPort`].
     #[must_use]
     pub fn doctor(&self) -> DoctorReport {
         self.sandbox.run_doctor_checks()

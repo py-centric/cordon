@@ -163,7 +163,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("form.microvm", "MicroVM"),
     (
         "form.qemu_unqualified",
-        "QEMU MicroVM is experimental in this release; qualify it on your host before relying on it.",
+        "QEMU binaries are present, but QEMU MicroVM still needs a guest kernel with built-in virtio-mmio, virtio-fs, ext4 or erofs, and serial console drivers. See /usr/share/cordon/microvm/README.md.",
     ),
     ("form.enable_microvm", "Enable MicroVM"),
     ("form.disable_microvm", "Disable MicroVM"),

@@ -1,4 +1,4 @@
-//! Non-destructive 18-point host environment and kernel capability checks (`cordon doctor`).
+//! Non-destructive 20-point host environment and kernel capability checks (`cordon doctor`).
 
 use super::apparmor::{confinement_doctor_detail, kernel_apparmor_enabled, trusted_aa_exec};
 use super::gates::{AGENT_NETNS, L7_PROXY_ADDR, l7_proxy_ready, netns_readiness};

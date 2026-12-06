@@ -243,7 +243,12 @@ fn fallback_dirs(binary: &str) -> &'static [&'static str] {
             "/usr/local/libexec",
             "/usr/local/lib",
         ],
-        "firecracker" => &["/usr/bin", "/usr/local/bin", "/opt/firecracker"],
+        "firecracker" => &[
+            "/usr/bin",
+            "/usr/local/bin",
+            "/usr/lib/cordon",
+            "/opt/firecracker",
+        ],
         "qemu-system-x86_64" => &["/usr/bin", "/usr/sbin", "/usr/local/bin"],
         _ => &[],
     }
