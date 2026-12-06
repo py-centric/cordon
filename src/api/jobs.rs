@@ -308,6 +308,17 @@ fn spawn_reader(
     })
 }
 
+fn config_extension(record: &SandboxRecord) -> &'static str {
+    if record.config_content.is_none() {
+        return "toml";
+    }
+    match record.config_format.as_deref() {
+        Some("json") => "json",
+        Some("toml") => "toml",
+        _ => "cordonfile",
+    }
+}
+
 fn build_launch(
     record: &SandboxRecord,
     snapshot: Option<&str>,
@@ -319,7 +330,7 @@ fn build_launch(
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
     }
-    let config_path = dir.join(format!("{}.toml", Uuid::new_v4()));
+    let config_path = dir.join(format!("{}.{}", Uuid::new_v4(), config_extension(record)));
     let content = if let Some(content) = &record.config_content {
         content.clone()
     } else {
@@ -353,13 +364,13 @@ fn build_launch(
             .arg("-e")
             .arg(format!("CORDON_VM_SNAPSHOT_CREATE={name}"));
     }
+    command.arg("--");
+    if snapshot.is_some() {
+        command.arg("/bin/true");
+    } else if record.config_content.is_none() {
+        command.args(&record.command);
+    }
     command
-        .arg("--")
-        .args(if snapshot.is_some() {
-            vec!["/bin/true".to_owned()]
-        } else {
-            record.command.clone()
-        })
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
