@@ -70,6 +70,18 @@ pub struct EventsQuery {
     /// Maximum number of events to return.
     #[serde(default = "default_events_limit")]
     pub limit: usize,
+    /// Case-insensitive substring search across event text and details.
+    #[serde(default)]
+    pub q: Option<String>,
+    /// Exact case-insensitive severity (INFO, WARNING, CRITICAL).
+    #[serde(default)]
+    pub severity: Option<String>,
+    /// Exact case-insensitive verdict (ALLOW, BLOCK, AUDIT).
+    #[serde(default)]
+    pub verdict: Option<String>,
+    /// Exact profile slug.
+    #[serde(default)]
+    pub profile: Option<String>,
 }
 
 const fn default_events_limit() -> usize {

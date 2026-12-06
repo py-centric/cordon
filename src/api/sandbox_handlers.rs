@@ -9,7 +9,6 @@ use crate::api::CordonControlPlane;
 use crate::api::EventsQuery;
 use crate::api::middleware::{attach_common_headers, extract_trace_id, problem_response};
 use crate::api::sandboxes::{SandboxCreateRequest, SandboxRecord, SandboxUpdateRequest};
-use crate::ports::AuditSinkPort;
 
 fn problem(
     state: &CordonControlPlane,
@@ -106,15 +105,6 @@ pub async fn events(
     headers: HeaderMap,
 ) -> Response {
     let trace_id = extract_trace_id(&headers);
-    let events: Vec<_> = state
-        .recent_events(query.limit)
-        .into_iter()
-        .filter(|event| {
-            event
-                .details
-                .get("sandbox_id")
-                .is_some_and(|value| value == &id)
-        })
-        .collect();
+    let events = state.filtered_events(&query, Some(&id));
     attach_common_headers(Json(events).into_response(), &headers, &trace_id)
 }

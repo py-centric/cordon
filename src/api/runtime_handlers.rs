@@ -10,6 +10,7 @@ use crate::api::CordonControlPlane;
 use crate::api::images::{self, ImageInfo};
 use crate::api::jobs::SandboxJob;
 use crate::api::middleware::{attach_common_headers, extract_trace_id, problem_response};
+use crate::api::queries::JobsQuery;
 use crate::api::snapshots::SnapshotInfo;
 
 /// Snapshot creation request.
@@ -46,6 +47,9 @@ pub struct JobLogsQuery {
     /// Maximum number of lines to return.
     #[serde(default)]
     pub limit: Option<usize>,
+    /// Case-insensitive substring filter applied before the tail limit.
+    #[serde(default)]
+    pub q: Option<String>,
 }
 
 fn problem(headers: &HeaderMap, path: &str, err: &crate::error::CordonError) -> Response {
@@ -102,7 +106,7 @@ pub async fn logs(
 ) -> Response {
     let trace_id = extract_trace_id(&headers);
     let limit = query.limit.unwrap_or(200).clamp(1, 5000);
-    let lines = state.sandbox_logs(&id, limit);
+    let lines = state.jobs.filtered_logs(&id, limit, query.q.as_deref());
     attach_common_headers(
         Json(JobLogsResponse { lines }).into_response(),
         &headers,
@@ -111,15 +115,64 @@ pub async fn logs(
 }
 
 /// `GET /api/v1/jobs`
-pub async fn jobs(State(state): State<CordonControlPlane>, headers: HeaderMap) -> Response {
+pub async fn jobs(
+    State(state): State<CordonControlPlane>,
+    Query(query): Query<JobsQuery>,
+    headers: HeaderMap,
+) -> Response {
     let trace_id = extract_trace_id(&headers);
     attach_common_headers(
-        Json::<Vec<SandboxJob>>(state.all_jobs()).into_response(),
+        Json::<Vec<SandboxJob>>(query.apply(state.all_jobs())).into_response(),
         &headers,
         &trace_id,
     )
 }
 
+fn job_not_found(headers: &HeaderMap, path: &str) -> Response {
+    problem_response(&crate::error::Rfc7807ProblemDetails::from_status(
+        404,
+        "Job Not Found",
+        "Requested job is not retained by this control plane",
+        path,
+        &extract_trace_id(headers),
+    ))
+}
+
+/// `GET /api/v1/jobs/{job_id}`: retained status, including snapshot metadata.
+pub async fn job(
+    State(state): State<CordonControlPlane>,
+    AxumPath(id): AxumPath<String>,
+    headers: HeaderMap,
+) -> Response {
+    match state.jobs.get(&id) {
+        Some(job) => attach_common_headers(
+            Json(job).into_response(),
+            &headers,
+            &extract_trace_id(&headers),
+        ),
+        None => job_not_found(&headers, &format!("/api/v1/jobs/{id}")),
+    }
+}
+
+/// `GET /api/v1/jobs/{job_id}/logs`: stable log identity even after another sandbox run.
+pub async fn job_logs(
+    State(state): State<CordonControlPlane>,
+    AxumPath(id): AxumPath<String>,
+    Query(query): Query<JobLogsQuery>,
+    headers: HeaderMap,
+) -> Response {
+    match state
+        .jobs
+        .job_logs(&id, query.limit.unwrap_or(200), query.q.as_deref())
+    {
+        Some(lines) => attach_common_headers(
+            Json(JobLogsResponse { lines }).into_response(),
+            &headers,
+            &extract_trace_id(&headers),
+        ),
+        None => job_not_found(&headers, &format!("/api/v1/jobs/{id}/logs")),
+    }
+}
 /// `POST /api/v1/sandboxes/{id}/snapshots`
 pub async fn create_snapshot(
     State(state): State<CordonControlPlane>,

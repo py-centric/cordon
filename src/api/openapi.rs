@@ -2,10 +2,12 @@
 
 use serde_json::{Value, json};
 
+mod extensions;
+
 /// Builds the OpenAPI 3.1.0 specification document for the Cordon Control Plane.
 #[must_use]
 pub fn build_openapi_spec() -> Value {
-    json!({
+    let mut spec = json!({
         "openapi": "3.1.0",
         "info": {
             "title": "PyCentric Cordon Control Plane API",
@@ -308,7 +310,9 @@ pub fn build_openapi_spec() -> Value {
                 }
             }
         }
-    })
+    });
+    extensions::extend(&mut spec);
+    spec
 }
 
 #[cfg(test)]

@@ -192,7 +192,7 @@ async fn handle_events(
     Query(query): Query<EventsQuery>,
 ) -> Json<EventsResponse> {
     Json(EventsResponse {
-        events: state.recent_events(query.limit),
+        events: state.filtered_events(&query, None),
     })
 }
 
@@ -262,6 +262,19 @@ pub fn build_router_with_options(
         .route("/api/v1/profiles", get(handle_profiles))
         .route("/api/v1/profiles/{profile}", get(handle_profile))
         .route("/api/v1/templates", get(handle_templates))
+        .route(
+            "/api/v1/templates/{slug}",
+            get(super::config_handlers::template),
+        )
+        .route("/api/v1/config/schema", get(super::config_handlers::schema))
+        .route(
+            "/api/v1/config/validate",
+            post(super::config_handlers::validate),
+        )
+        .route(
+            "/api/v1/config/normalize",
+            post(super::config_handlers::normalize),
+        )
         .route("/api/v1/doctor", get(handle_doctor))
         .route("/api/v1/apparmor/{profile}", get(handle_apparmor))
         .route("/api/v1/network/{profile}", get(handle_network))
@@ -313,6 +326,11 @@ pub fn build_router_with_options(
             delete(super::runtime_handlers::delete_snapshot),
         )
         .route("/api/v1/jobs", get(super::runtime_handlers::jobs))
+        .route("/api/v1/jobs/{job_id}", get(super::runtime_handlers::job))
+        .route(
+            "/api/v1/jobs/{job_id}/logs",
+            get(super::runtime_handlers::job_logs),
+        )
         .route("/api/v1/images", get(super::runtime_handlers::images))
         .route("/api/v1/compile", post(handle_compile))
         .route("/api/v1/compile-config", post(handle_compile_config))

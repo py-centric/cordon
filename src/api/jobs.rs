@@ -5,9 +5,9 @@
 //! responsive because the child is managed by background threads.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -17,9 +17,9 @@ use nix::unistd::Pid;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::config::CordonEnvironmentConfig;
 use crate::error::CordonError;
 
+use super::job_launch::build_launch;
 use super::sandbox_models::SandboxRecord;
 
 /// Maximum log lines retained per job.
@@ -37,6 +37,17 @@ pub enum JobStatus {
     Failed,
     /// The process was stopped by an operator.
     Stopped,
+}
+
+/// Operation tracked by a job, including asynchronous snapshot progress.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobKind {
+    /// Normal sandbox execution.
+    #[default]
+    Run,
+    /// Named snapshot creation.
+    SnapshotCreate,
 }
 
 /// Public job view returned by the API.
@@ -58,6 +69,12 @@ pub struct SandboxJob {
     pub ended_at: Option<String>,
     /// Command line used to launch the job.
     pub command: Vec<String>,
+    /// Operation category.
+    #[serde(default)]
+    pub kind: JobKind,
+    /// Snapshot slug for snapshot creation jobs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_name: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -90,7 +107,13 @@ impl JobManager {
         on_exit: Option<Arc<dyn Fn(SandboxJob) + Send + Sync>>,
     ) -> Result<SandboxJob, CordonError> {
         let (command, config_path) = build_launch(record, snapshot)?;
-        self.spawn_command(record.id.clone(), command, config_path, on_exit)
+        self.spawn_command(
+            record.id.clone(),
+            command,
+            config_path,
+            on_exit,
+            snapshot.map(str::to_owned),
+        )
     }
 
     fn spawn_command(
@@ -99,18 +122,22 @@ impl JobManager {
         mut command: Command,
         config_path: Option<PathBuf>,
         on_exit: Option<Arc<dyn Fn(SandboxJob) + Send + Sync>>,
+        snapshot_name: Option<String>,
     ) -> Result<SandboxJob, CordonError> {
         let job_id = Uuid::new_v4().to_string();
-        {
-            let guard = self
-                .inner
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if guard.active.contains_key(&sandbox_id) {
-                return Err(CordonError::InvalidInput(
-                    "sandbox already has a running job".to_owned(),
-                ));
+        // Reserve a sandbox through spawn and insertion under the same lock. Concurrent
+        // requests cannot both pass the active check and launch duplicate processes.
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.active.contains_key(&sandbox_id) {
+            if let Some(path) = &config_path {
+                let _ = std::fs::remove_file(path);
             }
+            return Err(CordonError::InvalidInput(
+                "sandbox already has a running job".to_owned(),
+            ));
         }
         #[cfg(unix)]
         {
@@ -140,6 +167,12 @@ impl JobManager {
                         .map(|arg| arg.to_string_lossy().into_owned()),
                 )
                 .collect(),
+            kind: if snapshot_name.is_some() {
+                JobKind::SnapshotCreate
+            } else {
+                JobKind::Run
+            },
+            snapshot_name,
         };
         let state = JobState {
             job: job.clone(),
@@ -147,15 +180,10 @@ impl JobManager {
             stop_requested: Arc::new(AtomicBool::new(false)),
             config_path,
         };
-        {
-            let mut guard = self
-                .inner
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.latest.insert(sandbox_id.clone(), job_id.clone());
-            guard.active.insert(sandbox_id, job_id.clone());
-            guard.jobs.insert(job_id, state.clone());
-        }
+        guard.latest.insert(sandbox_id.clone(), job_id.clone());
+        guard.active.insert(sandbox_id, job_id.clone());
+        guard.jobs.insert(job_id, state.clone());
+        drop(guard);
 
         capture(child, state, self.inner.clone(), on_exit);
         Ok(job)
@@ -198,26 +226,47 @@ impl JobManager {
 
     /// Returns the last `limit` log lines for a sandbox's latest job.
     pub fn logs(&self, sandbox_id: &str, limit: usize) -> Vec<String> {
+        self.filtered_logs(sandbox_id, limit, None)
+    }
+
+    /// Returns matching lines for the latest sandbox job, filtering before the tail limit.
+    pub fn filtered_logs(&self, sandbox_id: &str, limit: usize, q: Option<&str>) -> Vec<String> {
+        self.status(sandbox_id).map_or_else(Vec::new, |job| {
+            self.job_logs(&job.job_id, limit, q).unwrap_or_default()
+        })
+    }
+
+    /// Returns one immutable job identity, independent of the sandbox's latest job.
+    pub fn get(&self, job_id: &str) -> Option<SandboxJob> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .jobs
+            .get(job_id)
+            .map(|state| state.job.clone())
+    }
+
+    /// Returns matching per-job log lines, oldest first, or `None` for an unknown job.
+    pub fn job_logs(&self, job_id: &str, limit: usize, q: Option<&str>) -> Option<Vec<String>> {
         let guard = self
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(job_id) = guard.latest.get(sandbox_id) else {
-            return Vec::new();
-        };
-        let Some(state) = guard.jobs.get(job_id) else {
-            return Vec::new();
-        };
+        let state = guard.jobs.get(job_id)?;
         let log = state
             .log
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        log.iter()
+        let q = q.unwrap_or_default().to_ascii_lowercase();
+        let mut lines = log
+            .iter()
             .rev()
-            .take(limit)
-            .rev()
+            .filter(|line| line.to_ascii_lowercase().contains(&q))
+            .take(limit.clamp(1, MAX_JOB_LOG_LINES))
             .cloned()
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        lines.reverse();
+        Some(lines)
     }
 
     /// Returns all known job views.
@@ -306,80 +355,6 @@ fn spawn_reader(
             guard.push_back(format!("{prefix}{line}"));
         }
     })
-}
-
-fn config_extension(record: &SandboxRecord) -> &'static str {
-    if record.config_content.is_none() {
-        return "toml";
-    }
-    match record.config_format.as_deref() {
-        Some("json") => "json",
-        Some("toml") => "toml",
-        _ => "cordonfile",
-    }
-}
-
-fn build_launch(
-    record: &SandboxRecord,
-    snapshot: Option<&str>,
-) -> Result<(Command, Option<PathBuf>), CordonError> {
-    let dir = std::env::temp_dir().join("cordon-jobs");
-    std::fs::create_dir_all(&dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-    }
-    let config_path = dir.join(format!("{}.{}", Uuid::new_v4(), config_extension(record)));
-    let content = if let Some(content) = &record.config_content {
-        content.clone()
-    } else {
-        CordonEnvironmentConfig {
-            name: record.name.clone(),
-            base_profile: record.profile.clone(),
-            workspace: record.workspace.clone(),
-            command: record.command.clone(),
-            memory_limit_mb: record.memory_limit_mb,
-            cpu_quota_percent: record.cpu_quota_percent,
-            pids_max: record.pids_max,
-            vm: record.microvm.clone(),
-            ..CordonEnvironmentConfig::default()
-        }
-        .to_toml_string()
-    };
-    let mut config_file = std::fs::OpenOptions::new();
-    config_file.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        config_file.mode(0o600);
-    }
-    let mut config_file = config_file.open(&config_path)?;
-    config_file.write_all(content.as_bytes())?;
-
-    let mut command = Command::new(std::env::current_exe()?);
-    command.arg("run").arg("--config").arg(&config_path);
-    if let Some(name) = snapshot {
-        command
-            .arg("-e")
-            .arg(format!("CORDON_VM_SNAPSHOT_CREATE={name}"));
-    }
-    command.arg("--");
-    if snapshot.is_some() {
-        command.arg("/bin/true");
-    } else if record.config_content.is_none() {
-        command.args(&record.command);
-    }
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    Ok((command, Some(config_path)))
 }
 
 #[cfg(test)]
