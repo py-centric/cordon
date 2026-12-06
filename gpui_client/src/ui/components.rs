@@ -1,17 +1,37 @@
 //! Small GPUI building blocks shared by the workbench views.
 
-use gpui::{ElementId, Role, Stateful, div, prelude::*, px};
+use gpui::{App, ClickEvent, ElementId, Role, Stateful, Window, div, prelude::*, px};
 
 use crate::theme::Palette;
 
+/// A button whose disabled state also prevents listener registration.
+pub struct Button {
+    element: Stateful<gpui::Div>,
+    enabled: bool,
+}
+
+impl Button {
+    /// Disabled buttons cannot activate through pointer, keyboard, or a11y.
+    pub fn on_click(
+        self,
+        listener: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<gpui::Div> {
+        if self.enabled {
+            self.element.on_click(listener)
+        } else {
+            self.element
+        }
+    }
+}
+
 /// Toolbar button.
 pub fn button(
-    id: &'static str,
+    id: impl Into<ElementId>,
     label: &'static str,
     accent: bool,
     enabled: bool,
     colors: &Palette,
-) -> Stateful<gpui::Div> {
+) -> Button {
     let base = if accent {
         colors.accent
     } else {
@@ -24,6 +44,11 @@ pub fn button(
     };
     let button = div()
         .id(id)
+        .min_w(px(48.))
+        .min_h(px(48.))
+        .flex()
+        .items_center()
+        .justify_center()
         .px_3()
         .py_1()
         .rounded_md()
@@ -33,14 +58,20 @@ pub fn button(
         .text_color(text)
         .role(Role::Button)
         .aria_label(label)
-        .cursor_pointer()
-        .hover(|style| style.opacity(0.9))
+        .aria_disabled(!enabled)
         .child(label);
-    if enabled {
+    let element = if enabled {
         button
+            .focusable()
+            .cursor_pointer()
+            .hover(|style| style.border_color(colors.accent))
     } else {
-        button.opacity(0.35).cursor_default()
-    }
+        button
+            .bg(colors.background)
+            .text_color(colors.disabled)
+            .cursor_default()
+    };
+    Button { element, enabled }
 }
 
 /// Tab or filter chip.
@@ -63,6 +94,11 @@ pub fn chip(
     let label = label.into();
     div()
         .id(id)
+        .min_w(px(48.))
+        .min_h(px(48.))
+        .flex()
+        .items_center()
+        .justify_center()
         .px_2()
         .py_1()
         .rounded_md()
@@ -72,9 +108,10 @@ pub fn chip(
         .text_sm()
         .text_color(text)
         .role(Role::Button)
+        .focusable()
         .aria_label(label.clone())
         .cursor_pointer()
-        .hover(|style| style.opacity(0.9))
+        .hover(|style| style.border_color(colors.accent))
         .child(label)
 }
 

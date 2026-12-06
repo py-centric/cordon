@@ -4,9 +4,9 @@ use gpui::{AnyElement, Context, Window, div, prelude::*};
 use serde_json::Value;
 
 use super::CordonApp;
+use super::Field;
 use super::components::{button, chip};
 use super::panels::{filter_row, message};
-use super::{ConfirmAction, Field};
 
 pub(super) fn events(
     app: &mut CordonApp,
@@ -17,10 +17,7 @@ pub(super) fn events(
     let filter = filter_row(app, Field::EventSearch, colors, window, cx);
     let severities = ["ALL", "INFO", "WARNING", "CRITICAL"];
     let severity_chips = severities.into_iter().enumerate().map(|(index, severity)| {
-        let active = app
-            .event_severity
-            .as_deref()
-            .is_none_or(|current| current == severity);
+        let active = app.event_severity.as_deref() == (severity != "ALL").then_some(severity);
         chip(("event-severity", index), severity, active, colors).on_click(cx.listener(
             move |app, _, _, cx| {
                 app.event_severity = (severity != "ALL").then(|| severity.to_owned());
@@ -30,10 +27,7 @@ pub(super) fn events(
     });
     let verdicts = ["ALL", "ALLOW", "BLOCK", "AUDIT"];
     let verdict_chips = verdicts.into_iter().enumerate().map(|(index, verdict)| {
-        let active = app
-            .event_verdict
-            .as_deref()
-            .is_none_or(|current| current == verdict);
+        let active = app.event_verdict.as_deref() == (verdict != "ALL").then_some(verdict);
         chip(("event-verdict", index), verdict, active, colors).on_click(cx.listener(
             move |app, _, _, cx| {
                 app.event_verdict = (verdict != "ALL").then(|| verdict.to_owned());
@@ -54,7 +48,13 @@ pub(super) fn events(
         cx.notify();
     }));
     let events = app.filtered_events();
-    let rows = events.iter().take(200).map(|event| {
+    let rows = events.iter().take(200).enumerate().map(|(index, event)| {
+        let key = event
+            .get("event_id")
+            .and_then(Value::as_str)
+            .map_or_else(|| index.to_string(), str::to_owned);
+        let expanded = app.operations.expanded_events.contains(&key);
+        let details = serde_json::to_string_pretty(event).unwrap_or_default();
         let severity = event.get("severity").and_then(Value::as_str).unwrap_or("-");
         let verdict = event.get("verdict").and_then(Value::as_str).unwrap_or("-");
         let profile = event.get("profile").and_then(Value::as_str).unwrap_or("-");
@@ -79,6 +79,21 @@ pub(super) fn events(
                     .child(timestamp.to_owned()),
             )
             .child(div().text_sm().child(subject.to_owned()))
+            .child(
+                chip(
+                    ("event-details", index),
+                    app.t("events.details"),
+                    expanded,
+                    colors,
+                )
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    if !app.operations.expanded_events.remove(&key) {
+                        app.operations.expanded_events.insert(key.clone());
+                    }
+                    cx.notify();
+                })),
+            )
+            .when(expanded, |this| this.child(div().text_xs().child(details)))
             .into_any_element()
     });
     let body = if events.is_empty() {
@@ -96,6 +111,50 @@ pub(super) fn events(
         .flex_col()
         .gap_2()
         .child(filter)
+        .child(div().text_xs().child(match &app.operations.event_scope {
+            super::operations::EventScope::Global => app.t("events.global").to_owned(),
+            super::operations::EventScope::Sandbox(id) => {
+                format!("{}: {id}", app.t("events.selected"))
+            }
+        }))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1()
+                .child(
+                    chip("events-global", app.t("events.global"), false, colors).on_click(
+                        cx.listener(|app, _, _, cx| {
+                            app.set_event_scope(false, cx);
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(
+                    chip("events-selected", app.t("events.selected"), false, colors).on_click(
+                        cx.listener(|app, _, _, cx| {
+                            app.set_event_scope(true, cx);
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(
+                    chip(
+                        "events-pause",
+                        app.t(if app.operations.events_paused {
+                            "monitor.resume"
+                        } else {
+                            "monitor.pause"
+                        }),
+                        app.operations.events_paused,
+                        colors,
+                    )
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        app.operations.events_paused = !app.operations.events_paused;
+                        cx.notify();
+                    })),
+                ),
+        )
         .child(div().flex().flex_wrap().gap_1().children(severity_chips))
         .child(div().flex().flex_wrap().gap_1().children(verdict_chips))
         .child(div().flex().justify_between().child(copy))
@@ -103,107 +162,13 @@ pub(super) fn events(
         .into_any_element()
 }
 
-pub(super) fn jobs(
+pub(super) fn snapshots(
     app: &mut CordonApp,
     colors: &crate::theme::Palette,
     window: &mut Window,
     cx: &mut Context<CordonApp>,
 ) -> AnyElement {
-    let filter = filter_row(app, Field::JobSearch, colors, window, cx);
-    let running = chip(
-        "jobs-running",
-        app.t("jobs.running_only"),
-        app.job_running_only,
-        colors,
-    )
-    .on_click(cx.listener(|app, _, _, cx| {
-        app.job_running_only = !app.job_running_only;
-        cx.notify();
-    }));
-    let jobs = app.filtered_jobs();
-    let empty = jobs.is_empty();
-    let rows = jobs.into_iter().take(200).map(|job| {
-        let sandbox = app
-            .sandboxes
-            .iter()
-            .find(|record| record.id == job.sandbox_id)
-            .map_or_else(|| job.sandbox_id.clone(), |record| record.name.clone());
-        let select_id = job.sandbox_id.clone();
-        let status = job.status.label();
-        let color = match status {
-            "failed" => colors.danger,
-            "stopped" => colors.warning,
-            _ => colors.success,
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p_2()
-            .rounded_md()
-            .bg(colors.background)
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .child(div().text_sm().child(format!("{sandbox} / {}", job.job_id)))
-                    .child(div().text_xs().text_color(color).child(status.to_owned())),
-            )
-            .child(div().text_xs().text_color(colors.disabled).child(format!(
-                        "{} | exit {} | {}",
-                        job.command.join(" "),
-                        job.exit_code
-                            .map_or_else(|| "-".to_owned(), |code| code.to_string()),
-                        job.started_at
-                    )))
-            .child(
-                chip(
-                    ("job-select", rows_index(&job.job_id)),
-                    app.t("jobs.select"),
-                    false,
-                    colors,
-                )
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    app.request_select(select_id.clone(), cx);
-                    cx.notify();
-                })),
-            )
-            .into_any_element()
-    });
-    let body = if empty {
-        message(app.t("empty.jobs"), colors)
-    } else {
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .children(rows)
-            .into_any_element()
-    };
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(filter)
-        .child(running)
-        .child(body)
-        .into_any_element()
-}
-
-fn rows_index(id: &str) -> usize {
-    id.bytes().fold(0_usize, |acc, byte| {
-        acc.wrapping_mul(31).wrapping_add(usize::from(byte))
-    })
-}
-
-pub(super) fn snapshots(
-    app: &mut CordonApp,
-    colors: &crate::theme::Palette,
-    cx: &mut Context<CordonApp>,
-) -> AnyElement {
-    if app.snapshots.is_empty() {
-        return message(app.t("empty.snapshots"), colors);
-    }
+    let name_input = filter_row(app, Field::SnapshotName, colors, window, cx);
     let rows = app
         .snapshots
         .iter()
@@ -254,8 +219,7 @@ pub(super) fn snapshots(
                             )
                             .on_click(cx.listener(
                                 move |app, _, _, cx| {
-                                    app.confirm =
-                                        Some(ConfirmAction::RestoreSnapshot(restore_run.clone()));
+                                    app.request_restore(restore_run.clone());
                                     cx.notify();
                                 },
                             )),
@@ -305,7 +269,25 @@ pub(super) fn snapshots(
         .flex()
         .flex_col()
         .gap_2()
+        .child(div().text_sm().child(app.t("snapshots.output_name")))
+        .child(name_input)
+        .child(
+            button(
+                "create-named-snapshot",
+                app.t("toolbar.snapshot"),
+                true,
+                !app.busy && !app.dirty(),
+                colors,
+            )
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.create_snapshot(cx);
+                cx.notify();
+            })),
+        )
         .when_some(progress, |this, progress| this.child(progress))
+        .when(app.snapshots.is_empty(), |this| {
+            this.child(message(app.t("empty.snapshots"), colors))
+        })
         .child(
             div()
                 .flex()

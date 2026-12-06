@@ -11,6 +11,26 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::Locale;
 use crate::theme::ThemePreset;
 
+mod persistence;
+#[cfg(test)]
+mod tests;
+
+/// The supported settings schema. Missing versions migrate from legacy files.
+pub const SETTINGS_VERSION: u32 = 1;
+
+/// Pane selected on narrow viewports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivePane {
+    /// Sandbox inventory.
+    List,
+    /// Configuration form.
+    #[default]
+    Form,
+    /// Monitoring and settings.
+    Monitor,
+}
+
 /// Vertical density for toolbars and panels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -84,21 +104,36 @@ impl PaneRatios {
     pub const MIN_MONITOR: f32 = 0.18;
     /// Maximum monitor fraction.
     pub const MAX_MONITOR: f32 = 0.50;
+    /// Always reserve this fraction for the configuration form.
+    pub const MIN_FORM: f32 = 0.35;
 
     /// Returns ratios constrained to the supported range.
     #[must_use]
     pub fn normalized(self) -> Self {
-        Self {
-            list: self.list.clamp(Self::MIN_LIST, Self::MAX_LIST),
-            monitor: self.monitor.clamp(Self::MIN_MONITOR, Self::MAX_MONITOR),
+        let defaults = Self::default();
+        let mut list = finite_or(self.list, defaults.list).clamp(Self::MIN_LIST, Self::MAX_LIST);
+        let mut monitor =
+            finite_or(self.monitor, defaults.monitor).clamp(Self::MIN_MONITOR, Self::MAX_MONITOR);
+        let excess = list + monitor - (1.0 - Self::MIN_FORM);
+        if excess > 0.0 {
+            let available = list - Self::MIN_LIST + monitor - Self::MIN_MONITOR;
+            list -= excess * (list - Self::MIN_LIST) / available;
+            monitor -= excess * (monitor - Self::MIN_MONITOR) / available;
         }
+        Self { list, monitor }
     }
+}
+
+fn finite_or(value: f32, fallback: f32) -> f32 {
+    if value.is_finite() { value } else { fallback }
 }
 
 /// Persisted workbench settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorkbenchSettings {
+    /// Version of the persisted schema.
+    pub version: u32,
     /// Color theme.
     pub theme: ThemePreset,
     /// Interface locale.
@@ -115,11 +150,18 @@ pub struct WorkbenchSettings {
     pub soft_wrap: bool,
     /// Draggable pane fractions.
     pub panes: PaneRatios,
+    /// Hide the inventory pane on wide displays.
+    pub list_collapsed: bool,
+    /// Hide monitoring on wide displays.
+    pub monitor_collapsed: bool,
+    /// Visible pane on narrow displays.
+    pub active_pane: ActivePane,
 }
 
 impl Default for WorkbenchSettings {
     fn default() -> Self {
         Self {
+            version: SETTINGS_VERSION,
             theme: ThemePreset::Dark,
             locale: Locale::En,
             font_size: 14.0,
@@ -128,6 +170,9 @@ impl Default for WorkbenchSettings {
             show_line_numbers: true,
             soft_wrap: true,
             panes: PaneRatios::default(),
+            list_collapsed: false,
+            monitor_collapsed: false,
+            active_pane: ActivePane::Form,
         }
     }
 }
@@ -136,7 +181,7 @@ impl WorkbenchSettings {
     /// Clamps values that may have been edited by hand.
     #[must_use]
     pub fn normalized(mut self) -> Self {
-        self.font_size = self.font_size.clamp(10.0, 24.0);
+        self.font_size = finite_or(self.font_size, 14.0).clamp(10.0, 24.0);
         self.tab_size = self.tab_size.clamp(1, 8);
         self.panes = self.panes.normalized();
         self
@@ -145,23 +190,12 @@ impl WorkbenchSettings {
     /// Loads settings, falling back to defaults for a missing or malformed file.
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|raw| serde_json::from_str::<Self>(&raw).ok())
-            .map_or_else(Self::default, Self::normalized)
+        persistence::load(path).unwrap_or_default()
     }
 
     /// Saves settings atomically.
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("create settings directory: {error}"))?;
-        }
-        let body = serde_json::to_string_pretty(&self.clone().normalized())
-            .map_err(|error| format!("encode settings: {error}"))?;
-        let temporary = path.with_extension("json.tmp");
-        std::fs::write(&temporary, body).map_err(|error| format!("write settings: {error}"))?;
-        std::fs::rename(&temporary, path).map_err(|error| format!("replace settings: {error}"))
+        persistence::save(self, path).map_err(|error| format!("save settings: {error}"))
     }
 
     /// Resolves the default settings path.
@@ -180,68 +214,5 @@ impl WorkbenchSettings {
                 .join("gpui.json");
         }
         PathBuf::from(".cordon-gpui.json")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn defaults_are_bounded_and_roundtrip() {
-        let settings = WorkbenchSettings {
-            font_size: 200.0,
-            tab_size: 99,
-            panes: PaneRatios {
-                list: 0.01,
-                monitor: 0.99,
-            },
-            ..WorkbenchSettings::default()
-        }
-        .normalized();
-        assert_eq!(settings.font_size, 24.0);
-        assert_eq!(settings.tab_size, 8);
-        assert_eq!(settings.panes.list, PaneRatios::MIN_LIST);
-        assert_eq!(settings.panes.monitor, PaneRatios::MAX_MONITOR);
-
-        let encoded = serde_json::to_string(&settings).unwrap_or_default();
-        let decoded: WorkbenchSettings = serde_json::from_str(&encoded).unwrap_or_default();
-        assert_eq!(decoded, settings);
-    }
-
-    fn unique_root(label: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "cordon-gpui-{label}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |duration| duration.as_nanos())
-        ))
-    }
-
-    #[test]
-    fn malformed_files_fall_back_to_defaults() -> std::io::Result<()> {
-        let root = unique_root("settings");
-        std::fs::create_dir_all(&root)?;
-        let path = root.join("gpui.json");
-        std::fs::write(&path, "{ not json")?;
-        assert_eq!(WorkbenchSettings::load(&path), WorkbenchSettings::default());
-        std::fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[test]
-    fn save_creates_parent_directories() -> std::io::Result<()> {
-        let root = unique_root("save");
-        let path = root.join("nested").join("gpui.json");
-        let settings = WorkbenchSettings {
-            theme: ThemePreset::Light,
-            locale: Locale::Af,
-            ..WorkbenchSettings::default()
-        };
-        settings.save(&path).map_err(std::io::Error::other)?;
-        assert_eq!(WorkbenchSettings::load(&path), settings);
-        std::fs::remove_dir_all(root)?;
-        Ok(())
     }
 }

@@ -5,6 +5,7 @@
 //! until the operator explicitly applies a generated draft.
 
 use crate::form::parse_command_line;
+use validation::*;
 
 /// Directive selected in the builder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,11 +132,11 @@ pub struct CordonfileDraft {
 impl CordonfileDraft {
     /// Adds one directive value after validation.
     pub fn push(&mut self, directive: BuilderDirective, input: &str) -> Result<(), String> {
+        reject_line_breaks(input)?;
         let input = input.trim();
         if input.is_empty() {
             return Err("value is required".to_owned());
         }
-        reject_line_breaks(input)?;
         match directive {
             BuilderDirective::Mount => {
                 let (path, read_write) = parse_mount(input)?;
@@ -148,14 +149,8 @@ impl CordonfileDraft {
                     .split_once('=')
                     .ok_or_else(|| "environment entries use KEY=value".to_owned())?;
                 let key = key.trim();
-                if key.is_empty()
-                    || key.chars().any(|character| {
-                        character.is_whitespace() || matches!(character, '=' | '"' | '\'')
-                    })
-                {
-                    return Err("environment keys must be non-empty tokens".to_owned());
-                }
-                reject_quotes(value)?;
+                validate_env(key, value)?;
+                self.env.retain(|entry| entry.key != key);
                 self.env.push(EnvEntry {
                     key: key.to_owned(),
                     value: value.to_owned(),
@@ -168,14 +163,7 @@ impl CordonfileDraft {
             BuilderDirective::MountGroup => self.mount_groups.push(group(input)?),
             BuilderDirective::Cmd => {
                 let command = parse_command_line(input)?;
-                for argument in &command {
-                    if argument.contains(['"', ',', '\n', '\r']) {
-                        return Err(
-                            "command arguments cannot contain quotes, commas, or newlines"
-                                .to_owned(),
-                        );
-                    }
-                }
+                validate_command(&command)?;
                 self.cmd = command;
             }
         }
@@ -233,7 +221,7 @@ impl CordonfileDraft {
                 if self.cmd.is_empty() {
                     Vec::new()
                 } else {
-                    vec![self.cmd.join(" ")]
+                    vec![command_line(&self.cmd)]
                 }
             }
         }
@@ -247,13 +235,54 @@ impl CordonfileDraft {
         if self.workspace.trim().is_empty() {
             return Err("a working directory is required".to_owned());
         }
+        self.validate_entries()
+    }
+
+    /// Validates all fields, including values assigned directly by the UI.
+    fn validate_entries(&self) -> Result<(), String> {
+        token(&self.profile)?;
+        scalar(&self.name)?;
+        scalar(&self.workspace)?;
+        if self.name.trim() != self.name || self.workspace.trim() != self.workspace {
+            return Err("metadata cannot contain outer whitespace; use raw mode".to_owned());
+        }
+        for mount in &self.mounts {
+            if mount.path.contains(':') {
+                return Err("structured mount paths cannot contain ':'".to_owned());
+            }
+            parse_mount(&mount.path)?;
+        }
+        for value in self
+            .mask_bins
+            .iter()
+            .chain(&self.mask_dirs)
+            .chain(&self.allow_bins)
+            .chain(&self.allow_groups)
+        {
+            token(value)?;
+        }
+        let mut keys = std::collections::HashSet::new();
+        for entry in &self.env {
+            validate_env(&entry.key, &entry.value)?;
+            if !keys.insert(&entry.key) {
+                return Err(
+                    "duplicate environment keys must be resolved before generation".to_owned(),
+                );
+            }
+        }
         for domain in self.allow_domains.iter().chain(&self.deny_domains) {
             host(domain)?;
         }
         for group in &self.mount_groups {
             group_value(group)?;
         }
-        Ok(())
+        validate_command(&self.cmd)
+    }
+
+    /// Generates only a fully validated draft; raw preview rendering is not apply.
+    pub fn render_checked(&self) -> Result<String, String> {
+        self.validate()?;
+        Ok(self.render())
     }
 
     /// Renders a canonical Cordonfile.
@@ -262,7 +291,7 @@ impl CordonfileDraft {
         let mut lines = Vec::new();
         lines.push(format!("FROM {}", self.profile.trim()));
         if !self.name.trim().is_empty() {
-            lines.push(format!("NAME \"{}\"", self.name.trim()));
+            lines.push(format!("NAME \"{}\"", self.name));
         }
         lines.push(format!("WORKDIR \"{}\"", self.workspace.trim()));
         for group in &self.allow_groups {
@@ -311,73 +340,12 @@ impl CordonfileDraft {
 }
 
 mod parse;
+mod validation;
 
 fn remove_at<T>(list: &mut Vec<T>, index: usize) {
     if index < list.len() {
         list.remove(index);
     }
-}
-
-fn reject_line_breaks(value: &str) -> Result<(), String> {
-    if value.contains(['\n', '\r']) {
-        return Err("values cannot contain newlines".to_owned());
-    }
-    Ok(())
-}
-
-fn reject_quotes(value: &str) -> Result<(), String> {
-    if value.contains('"') {
-        return Err("values cannot contain double quotes".to_owned());
-    }
-    Ok(())
-}
-
-fn token(value: &str) -> Result<String, String> {
-    reject_quotes(value)?;
-    if value.chars().any(char::is_whitespace) {
-        return Err("values cannot contain whitespace".to_owned());
-    }
-    Ok(value.to_owned())
-}
-
-fn host(value: &str) -> Result<String, String> {
-    let value = token(value)?;
-    if value.contains("://") || value.contains('/') {
-        return Err("domains must be bare host names".to_owned());
-    }
-    Ok(value)
-}
-
-fn group(value: &str) -> Result<String, String> {
-    let value = group_value(value)?;
-    Ok(value.to_owned())
-}
-
-fn group_value(value: &str) -> Result<&str, String> {
-    let (name, mode) = value
-        .split_once(':')
-        .map_or((value, "ro"), |(name, mode)| (name, mode));
-    if name.is_empty() || name.chars().any(char::is_whitespace) {
-        return Err("group names must be non-empty tokens".to_owned());
-    }
-    if !matches!(mode, "ro" | "rw") {
-        return Err("group modes must be ro or rw".to_owned());
-    }
-    Ok(value)
-}
-
-fn parse_mount(value: &str) -> Result<(String, bool), String> {
-    let (path, mode) = value
-        .rsplit_once(':')
-        .filter(|(_, mode)| matches!(*mode, "ro" | "rw"))
-        .map_or((value, "ro"), |(path, mode)| (path, mode));
-    if path.is_empty() || path.chars().any(char::is_whitespace) {
-        return Err("mount paths must be non-empty tokens".to_owned());
-    }
-    if path.contains(':') {
-        return Err("mount paths cannot contain ':'".to_owned());
-    }
-    Ok((path.to_owned(), mode == "rw"))
 }
 
 #[cfg(test)]

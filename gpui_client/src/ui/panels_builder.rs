@@ -59,6 +59,39 @@ pub(super) fn builder(
         app.load_builder_from_config(cx);
         cx.notify();
     }));
+    let validate = button(
+        "builder-validate",
+        app.t("config.validate"),
+        false,
+        !app.text(Field::Config).trim().is_empty() && !app.busy,
+        colors,
+    )
+    .on_click(cx.listener(|app, _, _, cx| {
+        app.validate_config(cx);
+        cx.notify();
+    }));
+    let normalize = button(
+        "builder-normalize",
+        app.t("config.normalize"),
+        false,
+        !app.text(Field::Config).trim().is_empty() && !app.busy,
+        colors,
+    )
+    .on_click(cx.listener(|app, _, _, cx| {
+        app.normalize_config("json", cx);
+        cx.notify();
+    }));
+    let schema = button(
+        "builder-schema",
+        app.t("config.schema"),
+        false,
+        !app.busy,
+        colors,
+    )
+    .on_click(cx.listener(|app, _, _, cx| {
+        app.load_schema(cx);
+        cx.notify();
+    }));
     let entries = app
         .builder
         .values(app.builder_directive)
@@ -115,6 +148,7 @@ pub(super) fn builder(
                     window,
                     colors,
                     &input,
+                    cx,
                 ))
                 .on_click(cx.listener(|app, _, window, cx| {
                     app.click_field(Field::BuilderInput, window, cx);
@@ -126,7 +160,23 @@ pub(super) fn builder(
                 .text_color(colors.disabled)
                 .child(app.builder_directive.placeholder().to_owned()),
         )
-        .child(div().flex().gap_2().child(add).child(load))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .child(add)
+                .child(load)
+                .child(validate)
+                .child(normalize)
+                .child(schema),
+        )
+        .when_some(app.operations.validation.clone(), |this, value| {
+            this.child(div().text_xs().child(value.to_string()))
+        })
+        .when_some(app.operations.schema.clone(), |this, value| {
+            this.child(div().text_xs().child(value.to_string()))
+        })
         .child(div().flex().flex_col().gap_1().children(entries))
         .child(generate)
         .child(

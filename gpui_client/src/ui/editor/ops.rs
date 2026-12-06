@@ -90,6 +90,9 @@ impl TextEditor {
         {
             self.checkpoint();
             let line_starts = self.line_starts_between(start, end);
+            if self.text.len() + line_starts.len() * spaces.len() > MAX_BUFFER_BYTES {
+                return;
+            }
             let original_cursor = self.cursor;
             let original_anchor = self.anchor.unwrap_or(original_cursor);
             for line_start in line_starts.iter().rev() {
@@ -107,16 +110,12 @@ impl TextEditor {
             self.anchor = Some(shift(original_anchor));
             return;
         }
-        self.checkpoint();
-        self.delete_selection();
         let column = self.text[self.line_start()..self.cursor]
             .graphemes(true)
             .count();
         let width = usize::from(tab_size.clamp(1, 8));
         let padding = width - (column % width);
-        self.text.insert_str(self.cursor, &" ".repeat(padding));
-        self.cursor += padding;
-        self.anchor = None;
+        self.insert(&" ".repeat(padding));
     }
 
     /// Removes one indentation level from the cursor or selected lines.
@@ -147,7 +146,7 @@ impl TextEditor {
                     - removed
                         .iter()
                         .filter(|(line_start, count)| *count > 0 && *line_start < position)
-                        .map(|(_, count)| *count)
+                        .map(|(start, count)| (*count).min(position.saturating_sub(*start)))
                         .sum::<usize>()
             };
             self.cursor = shift(original_cursor);
@@ -198,12 +197,23 @@ impl TextEditor {
         self.text = snapshot.text;
         self.cursor = snapshot.cursor;
         self.anchor = snapshot.anchor;
+        self.marked = None;
+        self.reveal_cursor = true;
     }
 
     pub(super) fn checkpoint(&mut self) {
         self.undo.push(self.snapshot());
         self.redo.clear();
-        if self.undo.len() > 200 {
+        self.marked = None;
+        self.reveal_cursor = true;
+        while self.undo.len() > 200
+            || self
+                .undo
+                .iter()
+                .map(|snapshot| snapshot.text.len())
+                .sum::<usize>()
+                > 8 * MAX_BUFFER_BYTES
+        {
             self.undo.remove(0);
         }
     }
@@ -225,7 +235,7 @@ impl TextEditor {
             else {
                 break;
             };
-            if next > end {
+            if next >= end {
                 break;
             }
             index = next;

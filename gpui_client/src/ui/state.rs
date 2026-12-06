@@ -165,7 +165,9 @@ impl CordonApp {
                     || field("severity").contains(&query)
                     || field("verdict").contains(&query)
                     || field("event_id").contains(&query)
-                    || field("details").contains(&query))
+                    || event
+                        .get("details")
+                        .is_some_and(|details| details.to_string().to_lowercase().contains(&query)))
                     && self
                         .event_severity
                         .as_ref()

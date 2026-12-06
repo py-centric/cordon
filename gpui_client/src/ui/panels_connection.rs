@@ -1,6 +1,6 @@
 //! Connection status and redacted diagnostics.
 
-use gpui::{AnyElement, ClipboardItem, Context, div, prelude::*};
+use gpui::{AnyElement, ClipboardItem, Context, Window, div, prelude::*};
 
 use crate::theme::Palette;
 
@@ -10,8 +10,12 @@ use super::components::{button, row, status_dot};
 pub(super) fn connection(
     app: &mut CordonApp,
     colors: &Palette,
+    window: &mut Window,
     cx: &mut Context<CordonApp>,
 ) -> AnyElement {
+    let url_input = super::panels::filter_row(app, super::Field::ConnectionUrl, colors, window, cx);
+    let token_input =
+        super::panels::filter_row(app, super::Field::ConnectionToken, colors, window, cx);
     let health = app
         .health
         .as_ref()
@@ -61,6 +65,24 @@ pub(super) fn connection(
         .flex_col()
         .gap_2()
         .child(div().text_lg().child(app.t("connection.title")))
+        .child(div().text_sm().child(app.t("connection.base")))
+        .child(url_input)
+        .child(div().text_sm().child(app.t("connection.token")))
+        .child(token_input)
+        .child(
+            button(
+                "connection-reconnect",
+                app.t("connection.reconnect"),
+                true,
+                !app.busy,
+                colors,
+            )
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.reconnect(cx);
+                cx.notify();
+            })),
+        )
+        .child(div().text_xs().child(app.t("connection.session_only")))
         .child(
             div()
                 .flex()

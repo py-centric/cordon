@@ -1,6 +1,10 @@
 //! Small, testable text editor used by the GPUI form fields.
 
+use input::bounded_input;
 use unicode_segmentation::UnicodeSegmentation;
+
+/// Maximum editable UTF-8 buffer size.
+pub const MAX_BUFFER_BYTES: usize = 1024 * 1024;
 
 /// One undo checkpoint.
 #[derive(Debug, Clone)]
@@ -19,13 +23,18 @@ pub struct TextEditor {
     multiline: bool,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
+    pub(super) marked: Option<std::ops::Range<usize>>,
+    pub(super) geometry: Option<geometry::EditorGeometry>,
+    pub(super) dragging: bool,
+    pub(super) reveal_cursor: bool,
+    pub(super) find: Option<Box<find::FindPanel>>,
 }
 
 impl TextEditor {
     /// Creates an editor.
     #[must_use]
     pub fn new(text: impl Into<String>, multiline: bool) -> Self {
-        let text = text.into();
+        let text = bounded_input(&text.into(), multiline, MAX_BUFFER_BYTES);
         let cursor = text.len();
         Self {
             text,
@@ -34,16 +43,24 @@ impl TextEditor {
             multiline,
             undo: Vec::new(),
             redo: Vec::new(),
+            marked: None,
+            geometry: None,
+            dragging: false,
+            reveal_cursor: true,
+            find: None,
         }
     }
 
     /// Replaces the text and moves the cursor to the end.
     pub fn set_text(&mut self, text: impl Into<String>) {
-        self.text = text.into();
+        self.text = bounded_input(&text.into(), self.multiline, MAX_BUFFER_BYTES);
         self.cursor = self.text.len();
         self.anchor = None;
         self.undo.clear();
         self.redo.clear();
+        self.marked = None;
+        self.geometry = None;
+        self.reveal_cursor = true;
     }
 
     /// Current text.
@@ -59,7 +76,6 @@ impl TextEditor {
     }
 
     /// Cursor byte offset.
-    #[cfg(test)]
     #[must_use]
     pub const fn cursor(&self) -> usize {
         self.cursor
@@ -68,13 +84,15 @@ impl TextEditor {
     /// Returns the selected range, normalized.
     #[must_use]
     pub fn selection(&self) -> Option<(usize, usize)> {
-        self.anchor.map(|anchor| {
-            if anchor <= self.cursor {
-                (anchor, self.cursor)
-            } else {
-                (self.cursor, anchor)
-            }
-        })
+        self.anchor
+            .filter(|anchor| *anchor != self.cursor)
+            .map(|anchor| {
+                if anchor <= self.cursor {
+                    (anchor, self.cursor)
+                } else {
+                    (self.cursor, anchor)
+                }
+            })
     }
 
     /// Selected text.
@@ -118,6 +136,7 @@ impl TextEditor {
     }
 
     /// Total number of lines.
+    #[cfg(test)]
     #[must_use]
     pub fn line_count(&self) -> usize {
         self.text.matches('\n').count() + 1
@@ -136,11 +155,21 @@ impl TextEditor {
 
     /// Inserts text, replacing any selection.
     pub fn insert(&mut self, value: &str) {
+        let removed = self.selection().map_or(0, |(start, end)| end - start);
+        let value = bounded_input(
+            value,
+            self.multiline,
+            MAX_BUFFER_BYTES - (self.text.len() - removed),
+        );
+        if value.is_empty() && removed == 0 {
+            return;
+        }
         self.checkpoint();
         self.delete_selection();
-        self.text.insert_str(self.cursor, value);
+        self.text.insert_str(self.cursor, &value);
         self.cursor += value.len();
         self.anchor = None;
+        self.marked = None;
     }
 
     /// Backspace.
@@ -293,6 +322,8 @@ impl TextEditor {
     }
 
     fn finish_selection(&mut self, extend: bool) {
+        self.reveal_cursor = true;
+        self.marked = None;
         if !extend {
             self.anchor = None;
         }
@@ -337,7 +368,12 @@ fn next_grapheme_end(text: &str, cursor: usize) -> Option<usize> {
         .map(|grapheme| cursor + grapheme.len())
 }
 
+pub(super) mod find;
+pub(super) mod geometry;
+mod input;
 mod ops;
+mod platform;
+pub(super) mod syntax;
 
 #[cfg(test)]
 #[path = "editor_tests.rs"]

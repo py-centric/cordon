@@ -53,15 +53,15 @@ fn content(
         PanelTab::Logs => logs(app, colors, window, cx),
         PanelTab::Doctor => doctor(app, colors),
         PanelTab::Events => panels_assets::events(app, colors, window, cx),
-        PanelTab::Snapshots => panels_assets::snapshots(app, colors, cx),
+        PanelTab::Snapshots => panels_assets::snapshots(app, colors, window, cx),
         PanelTab::Images => panels_assets::images(app, colors, cx),
         PanelTab::Metrics => panels_metrics::metrics(app, colors),
         PanelTab::Templates => panels_catalog::templates(app, colors, cx),
         PanelTab::Gates => panels_catalog::gates(app, colors),
         PanelTab::Simulator => panels_features::simulator(app, colors, window, cx),
         PanelTab::Profiles => panels_catalog::profiles(app, colors, cx),
-        PanelTab::Connection => panels_connection::connection(app, colors, cx),
-        PanelTab::Jobs => panels_assets::jobs(app, colors, window, cx),
+        PanelTab::Connection => panels_connection::connection(app, colors, window, cx),
+        PanelTab::Jobs => super::panels_jobs::jobs(app, colors, window, cx),
         PanelTab::Policy => panels_policy::policy(app, colors, cx),
         PanelTab::About => panels_policy::about(app, colors, cx),
         PanelTab::Builder => panels_builder::builder(app, colors, window, cx),
@@ -218,6 +218,22 @@ fn logs(
         .flex_col()
         .gap_2()
         .child(filter)
+        .child(
+            chip(
+                "logs-pause",
+                app.t(if app.operations.logs_paused {
+                    "monitor.resume"
+                } else {
+                    "monitor.pause"
+                }),
+                app.operations.logs_paused,
+                colors,
+            )
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.operations.logs_paused = !app.operations.logs_paused;
+                cx.notify();
+            })),
+        )
         .child(div().flex().justify_between().child(copy))
         .child(body)
         .into_any_element()
@@ -243,8 +259,10 @@ pub(super) fn filter_row(
         })
         .cursor_pointer()
         .child(super::editor_view::editor_value(
-            app, field, window, colors, &fallback,
+            app, field, window, colors, &fallback, cx,
         ))
+        .role(gpui::Role::TextInput)
+        .aria_label(app.t(field.label_key()))
         .on_click(cx.listener(move |app, _, window, cx| {
             app.click_field(field, window, cx);
         }))

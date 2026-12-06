@@ -33,6 +33,12 @@ pub(crate) fn normalize_base(base: &str) -> Result<String, String> {
     if url.query().is_some() || url.fragment().is_some() {
         return Err("API URL must not contain a query or fragment".to_owned());
     }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("API URL must not contain credentials; use the bearer token field".to_owned());
+    }
+    if url.host_str().is_none() {
+        return Err("API URL must have a host".to_owned());
+    }
     Ok(url.as_str().trim_end_matches('/').to_owned())
 }
 
@@ -41,10 +47,12 @@ pub(crate) fn is_loopback(base: &str) -> bool {
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned))
         .is_some_and(|host| {
+            let host = host.trim_start_matches('[').trim_end_matches(']');
             host == "localhost"
-                || host == "127.0.0.1"
-                || host == "::1"
                 || host.ends_with(".localhost")
+                || host
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|address| address.is_loopback())
         })
 }
 

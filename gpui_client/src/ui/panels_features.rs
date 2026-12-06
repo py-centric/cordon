@@ -146,7 +146,7 @@ fn sim_field(
                 .max_h(px(140.))
                 .overflow_y_scroll()
                 .child(super::editor_view::editor_value(
-                    app, field, window, colors, &fallback,
+                    app, field, window, colors, &fallback, cx,
                 )),
         )
         .on_click(cx.listener(move |app, _, window, cx| {

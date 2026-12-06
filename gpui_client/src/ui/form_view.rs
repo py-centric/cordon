@@ -65,6 +65,23 @@ pub(super) fn sandbox_list(
                     .text_color(colors.disabled)
                     .child(format!("{}  {}", record.profile, record.id)),
             )
+            .child(
+                chip(
+                    ("bulk-select", index),
+                    app.t("sandbox.select_bulk"),
+                    app.operations.bulk_selection.contains(&record.id),
+                    colors,
+                )
+                .on_click(cx.listener({
+                    let id = record.id.clone();
+                    move |app, _, _, cx| {
+                        if !app.operations.bulk_selection.remove(&id) {
+                            app.operations.bulk_selection.insert(id.clone());
+                        }
+                        cx.notify();
+                    }
+                })),
+            )
             .when_some(record.last_error.clone(), |this, error| {
                 this.child(div().text_xs().text_color(colors.danger).child(error))
             })
@@ -279,7 +296,7 @@ fn field_row(
     let enabled = enabled && (!field.is_microvm() || app.form.microvm_enabled);
     let fallback = app.text(field);
     let aria = format!("{}: {}", app.t(field.label_key()), fallback);
-    let editor_value = editor_view::editor_value(app, field, window, colors, &fallback);
+    let editor_value = editor_view::editor_value(app, field, window, colors, &fallback, cx);
     div()
         .id(("field", field as usize))
         .role(Role::Button)

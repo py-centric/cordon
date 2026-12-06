@@ -1,15 +1,13 @@
 //! Root layout for the GPUI workbench.
 
-use gpui::{
-    Context, DefiniteLength, DragMoveEvent, IntoElement, Window, div, prelude::*, px, relative,
-};
+use gpui::{Context, IntoElement, Window, div, prelude::*, px};
 
 use crate::api::JobStatus;
 
+use super::CordonApp;
 use super::chrome::{confirm_overlay, footer, status_bar};
 use super::components::{button, chip, status_dot};
-use super::split::{DraggedPane, SplitPane, split_handle};
-use super::{CordonApp, form_view, panels};
+use super::split::{pane_navigation, work_area};
 
 pub(super) fn render(
     app: &mut CordonApp,
@@ -18,7 +16,6 @@ pub(super) fn render(
 ) -> impl IntoElement {
     window.set_rem_size(px(app.settings.font_size));
     let colors = crate::theme::Palette::for_preset(app.theme);
-    let filtered = app.filtered_sandboxes();
     let health_ok = app
         .health
         .as_ref()
@@ -38,10 +35,10 @@ pub(super) fn render(
     let selected = app.selected_id.is_some();
     let dirty = app.dirty();
     let confirm = app.confirm.clone();
-    let panes = app.settings.panes.normalized();
     let density = app.settings.density;
 
     div()
+        .id("workbench")
         .relative()
         .size_full()
         .flex()
@@ -51,82 +48,24 @@ pub(super) fn render(
         .text_size(px(app.settings.font_size))
         .bg(colors.background)
         .text_color(colors.text)
+        .overflow_y_scroll()
         .track_focus(&app.focus)
         .on_key_down(cx.listener(|app, event, window, cx| {
-            app.handle_key(event, window, cx);
+            if app.confirm.is_some() || app.focus.is_focused(window) {
+                app.handle_key(event, window, cx);
+            } else if event.keystroke.key == "tab" {
+                if event.keystroke.modifiers.shift {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+                cx.stop_propagation();
+            }
         }))
         .child(header(app, &colors, health_ok, readiness_ok, dirty, cx))
         .child(toolbar(app, &colors, selected, running, cx))
-        .child(
-            div()
-                .id("work-area")
-                .flex()
-                .gap_1()
-                .flex_1()
-                .min_h(px(0.))
-                .on_drag_move::<DraggedPane>(cx.listener(
-                    |app, event: &DragMoveEvent<DraggedPane>, _window, cx| {
-                        let width = f32::from(event.bounds.size.width);
-                        if width > 0.0 {
-                            let left = f32::from(event.bounds.left());
-                            let right = f32::from(event.bounds.right());
-                            let x = f32::from(event.event.position.x);
-                            match event.drag(cx).pane {
-                                SplitPane::List => {
-                                    app.settings.panes.list = ((x - left) / width).clamp(
-                                        crate::settings::PaneRatios::MIN_LIST,
-                                        crate::settings::PaneRatios::MAX_LIST,
-                                    );
-                                }
-                                SplitPane::Monitor => {
-                                    app.settings.panes.monitor = ((right - x) / width).clamp(
-                                        crate::settings::PaneRatios::MIN_MONITOR,
-                                        crate::settings::PaneRatios::MAX_MONITOR,
-                                    );
-                                }
-                            }
-                        }
-                        cx.notify();
-                    },
-                ))
-                .on_drop::<DraggedPane>(cx.listener(|app, _event, _window, cx| {
-                    app.persist_settings();
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .id("sandbox-pane")
-                        .flex_basis(DefiniteLength::Relative(relative(panes.list)))
-                        .flex_shrink_0()
-                        .min_w(px(180.))
-                        .h_full()
-                        .child(form_view::sandbox_list(app, &filtered, &colors, cx)),
-                )
-                .child(split_handle("split-list", SplitPane::List, &colors, cx))
-                .child(
-                    div()
-                        .id("form-pane")
-                        .flex_1()
-                        .min_w(px(260.))
-                        .h_full()
-                        .child(form_view::form(app, &colors, window, cx)),
-                )
-                .child(split_handle(
-                    "split-monitor",
-                    SplitPane::Monitor,
-                    &colors,
-                    cx,
-                ))
-                .child(
-                    div()
-                        .id("monitor-pane")
-                        .flex_basis(DefiniteLength::Relative(relative(panes.monitor)))
-                        .flex_shrink_0()
-                        .min_w(px(260.))
-                        .h_full()
-                        .child(panels::panel(app, &colors, window, cx)),
-                ),
-        )
+        .child(pane_navigation(app, &colors, window, cx))
+        .child(work_area(app, &colors, window, cx))
         .child(status_bar(app, &colors, dirty, cx))
         .child(footer(app, &colors))
         .children(confirm.map(|action| confirm_overlay(action, &colors, app.locale, cx)))
@@ -155,6 +94,8 @@ fn header(
         .unwrap_or("unknown");
     div()
         .flex()
+        .flex_wrap()
+        .gap_2()
         .justify_between()
         .items_center()
         .child(
@@ -170,6 +111,7 @@ fn header(
                             .py_1()
                             .rounded_md()
                             .bg(colors.warning)
+                            .text_color(colors.background)
                             .text_xs()
                             .child(app.t("status.unsaved")),
                     )
@@ -178,6 +120,8 @@ fn header(
         .child(
             div()
                 .flex()
+                .flex_wrap()
+                .min_w(px(0.))
                 .items_center()
                 .gap_3()
                 .text_sm()
@@ -195,7 +139,12 @@ fn header(
                         .items_center()
                         .gap_1()
                         .child(status_dot(readiness_ok, colors))
-                        .child(app.t("health.readiness")),
+                        .child(app.t("health.readiness"))
+                        .child(app.t(if readiness_ok {
+                            "status.ready"
+                        } else {
+                            "status.unavailable"
+                        })),
                 )
                 .child(app.t("health.jobs").replace("{}", &jobs.to_string()))
                 .child(
@@ -299,6 +248,47 @@ fn toolbar(
             )
             .on_click(cx.listener(|app, _, _, cx| {
                 app.delete(cx);
+                cx.notify();
+            })),
+        )
+        .child(
+            button(
+                "duplicate",
+                app.t("sandbox.clone"),
+                false,
+                selected && !app.busy,
+                colors,
+            )
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.clone_sandbox();
+                cx.notify();
+            })),
+        )
+        .child(
+            button(
+                "bulk-stop",
+                app.t("sandbox.bulk_stop"),
+                false,
+                !app.operations.bulk_selection.is_empty() && !app.busy,
+                colors,
+            )
+            .on_click(cx.listener(|app, _, _, cx| {
+                let ids = app.operations.bulk_selection.iter().cloned().collect();
+                app.confirm = Some(super::ConfirmAction::Bulk { ids, delete: false });
+                cx.notify();
+            })),
+        )
+        .child(
+            button(
+                "bulk-delete",
+                app.t("sandbox.bulk_delete"),
+                false,
+                !app.operations.bulk_selection.is_empty() && !app.busy,
+                colors,
+            )
+            .on_click(cx.listener(|app, _, _, cx| {
+                let ids = app.operations.bulk_selection.iter().cloned().collect();
+                app.confirm = Some(super::ConfirmAction::Bulk { ids, delete: true });
                 cx.notify();
             })),
         )

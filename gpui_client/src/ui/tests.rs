@@ -1,6 +1,6 @@
 //! Interaction tests that drive the keyboard path without a display server.
 
-use gpui::{KeyDownEvent, Keystroke, TestAppContext};
+use gpui::{EntityInputHandler, KeyDownEvent, Keystroke, TestAppContext};
 
 use super::*;
 
@@ -16,18 +16,6 @@ fn key(key: &str, modifiers: gpui::Modifiers) -> KeyDownEvent {
     }
 }
 
-fn composed_key(key: &str, character: &str) -> KeyDownEvent {
-    KeyDownEvent {
-        keystroke: Keystroke {
-            key: key.to_owned(),
-            key_char: Some(character.to_owned()),
-            ..Default::default()
-        },
-        is_held: false,
-        prefer_character_input: true,
-    }
-}
-
 #[gpui::test]
 fn keyboard_edits_fields_and_handles_dialogs(cx: &mut TestAppContext) {
     let api = ApiClient::new("http://127.0.0.1:1", None).unwrap_or_else(|e| panic!("api: {e}"));
@@ -36,9 +24,9 @@ fn keyboard_edits_fields_and_handles_dialogs(cx: &mut TestAppContext) {
         app.set_text(Field::Name, "");
         app.active_field = Field::Name;
         window.focus(&app.focus, cx);
-        app.handle_key(&key("a", gpui::Modifiers::default()), window, cx);
-        app.handle_key(&key("b", gpui::Modifiers::default()), window, cx);
-        app.handle_key(&composed_key("e", "é"), window, cx);
+        app.replace_text_in_range(None, "a", window, cx);
+        app.replace_text_in_range(None, "b", window, cx);
+        app.replace_text_in_range(None, "é", window, cx);
         assert_eq!(app.text(Field::Name), "abé");
         assert_eq!(app.form.name, "abé");
         assert!(app.form_revision > 0);
@@ -309,6 +297,58 @@ fn builder_generation_writes_config_and_command(cx: &mut TestAppContext) {
         assert!(config.contains("ENV TOKEN=\"abc\""));
         assert_eq!(app.text(Field::ConfigFormat), "cordonfile");
         assert_eq!(app.text(Field::Command), "/bin/bash --norc");
+    });
+    result.unwrap_or_else(|e| panic!("update: {e}"));
+}
+
+#[gpui::test]
+fn settings_policy_and_restore_state_transitions(cx: &mut TestAppContext) {
+    let api = ApiClient::new("http://127.0.0.1:1", None).unwrap_or_else(|e| panic!("api: {e}"));
+    let window = cx.add_window(|_window, cx| CordonApp::new(api, cx));
+    let result = window.update(cx, |app, _window, _cx| {
+        app.settings_path = std::env::temp_dir().join(format!(
+            "cordon-gpui-state-{}.json",
+            std::process::id()
+        ));
+        app.set_theme(ThemePreset::Light);
+        app.set_locale(Locale::Af);
+        app.set_density(crate::settings::Density::Compact);
+        app.adjust_font_size(1.0);
+        app.adjust_tab_size(1);
+        app.toggle_line_numbers();
+        app.toggle_soft_wrap();
+        app.reset_panes();
+        app.cycle_theme();
+        app.cycle_locale();
+        app.cycle_density();
+        app.policy_profile_options();
+        app.select_options(Field::Profile);
+        app.select_options(Field::VmBackend);
+        app.select_options(Field::VmDisk);
+        app.select_options(Field::ConfigFormat);
+        app.select_options(Field::SimMethod);
+        app.theme_label();
+        app.diagnostics();
+        app.poll_delay();
+
+        app.snapshots = vec![crate::api::SnapshotInfo {
+            name: "snap".to_owned(),
+            directory: "/snap".to_owned(),
+            vm_state_bytes: 1,
+            memory_bytes: 2,
+            modified_at: None,
+        }];
+        assert!(app.restore_ready("missing").is_err());
+        app.set_text(Field::VmKernel, "/boot/vmlinux");
+        app.set_text(Field::VmBackend, "firecracker");
+        assert!(app.restore_ready("snap").is_ok());
+
+        app.events = vec![serde_json::json!({"event_id":"e1","severity":"INFO","verdict":"ALLOW","profile":"ai-agent","subject":"ok","details":{"sandbox_id":"s1"}})];
+        app.event_profile = Some("ai-agent".to_owned());
+        assert_eq!(app.filtered_events().len(), 1);
+        app.logs = vec!["line".to_owned()];
+        assert_eq!(app.logs_text(), "line");
+        let _ = std::fs::remove_file(&app.settings_path);
     });
     result.unwrap_or_else(|e| panic!("update: {e}"));
 }

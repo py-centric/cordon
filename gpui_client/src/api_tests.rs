@@ -93,15 +93,33 @@ fn spawn_mock() -> (String, std::thread::JoinHandle<()>) {
                 "{\"images\":[{\"kind\":\"kernel\",\"path\":\"/boot/vmlinux\",\"name\":\"vmlinux\",\"size_bytes\":3}]}".to_owned()
             } else if path == "/api/v1/jobs" {
                 format!("[{}]", job_json())
+            } else if path.starts_with("/api/v1/jobs/") {
+                job_json()
             } else if path == "/api/v1/meta" {
                 "{\"service\":\"cordon\",\"version\":\"1.0.0\",\"licence\":\"AGPL-3.0-only\",\"corresponding_source\":\"https://example.invalid/source\"}".to_owned()
             } else if path == "/openapi.json" {
                 "{\"info\":{\"title\":\"Cordon\",\"version\":\"1.0.0\"},\"paths\":{\"/health\":{}}}"
                     .to_owned()
             } else if path.starts_with("/api/v1/apparmor/") {
-                "profile cordon_ai_agent /usr/bin/bwrap".to_owned()
+                serde_json::json!({
+                    "profile":"ai-agent", "attach_path":"/usr/bin/bwrap",
+                    "apparmor_policy":"profile cordon_ai_agent /usr/bin/bwrap"
+                })
+                .to_string()
             } else if path.starts_with("/api/v1/network/") {
-                "ip netns add agent-net".to_owned()
+                serde_json::json!({
+                    "profile":"ai-agent", "netns_name":"agent-net",
+                    "commands":["ip netns add agent-net", "ip link set lo up"]
+                })
+                .to_string()
+            } else if path.starts_with("/api/v1/templates/") {
+                serde_json::json!({"slug":"opencode","format":"cordonfile","config_content":"FROM ai-agent"}).to_string()
+            } else if path == "/api/v1/config/validate" {
+                serde_json::json!({"valid":true,"config":{"name":"demo"}}).to_string()
+            } else if path == "/api/v1/config/normalize" {
+                serde_json::json!({"format":"json","config_content":"{\"name\":\"demo\"}","config":{"name":"demo"}}).to_string()
+            } else if path == "/api/v1/config/schema" {
+                serde_json::json!({"type":"object"}).to_string()
             } else if path.contains("/events") && first.starts_with("GET") {
                 if path.starts_with("/api/v1/events") {
                     "{\"events\":[]}".to_owned()
@@ -207,6 +225,14 @@ fn client_covers_crud_runtime_monitoring_and_inventory() {
     assert_eq!(client.jobs().unwrap_or_default()[0].job_id, "job-1");
     assert_eq!(
         client
+            .job("job-1")
+            .unwrap_or_default()
+            .map(|job| job.job_id),
+        Some("job-1".to_owned())
+    );
+    assert_eq!(client.job_logs("job-1", 10).unwrap_or_default(), ["hello"]);
+    assert_eq!(
+        client
             .meta()
             .unwrap_or_default()
             .get("licence")
@@ -214,18 +240,31 @@ fn client_covers_crud_runtime_monitoring_and_inventory() {
         Some("AGPL-3.0-only")
     );
     assert!(client.openapi().is_ok());
-    assert!(
+    assert_eq!(
+        client.apparmor_policy("ai-agent").unwrap_or_default(),
+        "profile cordon_ai_agent /usr/bin/bwrap"
+    );
+    assert_eq!(
+        client.network_policy("ai-agent").unwrap_or_default(),
+        "ip netns add agent-net\nip link set lo up"
+    );
+    assert_eq!(
         client
-            .apparmor_policy("ai-agent")
-            .unwrap_or_default()
-            .contains("cordon_ai_agent")
+            .template_content("opencode", "cordonfile")
+            .unwrap_or_default(),
+        "FROM ai-agent"
     );
     assert!(
         client
-            .network_policy("ai-agent")
-            .unwrap_or_default()
-            .contains("agent-net")
+            .config_validate("FROM ai-agent", "cordonfile", ".", &[])
+            .is_ok()
     );
+    assert!(
+        client
+            .config_normalize("FROM ai-agent", "cordonfile", "json", ".", &[])
+            .is_ok()
+    );
+    assert!(client.config_schema().is_ok());
     assert_eq!(client.base(), base.trim_end_matches('/'));
     drop(handle);
 }

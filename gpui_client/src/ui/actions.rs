@@ -9,6 +9,7 @@ use crate::api::{ApiClient, ImageInfo, Metrics, Profile, SnapshotInfo, Template}
 use crate::model::SandboxRecord;
 
 use super::CordonApp;
+use super::operations::EventScope;
 
 struct RefreshData {
     sandboxes: Result<Vec<SandboxRecord>, String>,
@@ -19,26 +20,49 @@ struct RefreshData {
     templates: Result<Vec<Template>, String>,
     snapshots: Result<Vec<SnapshotInfo>, String>,
     images: Result<Vec<ImageInfo>, String>,
-    events: Result<Vec<Value>, String>,
+    events: Option<Result<Vec<Value>, String>>,
     jobs: Result<Vec<crate::api::Job>, String>,
     meta: Result<Value, String>,
 }
 
 impl RefreshData {
-    fn load(api: &ApiClient) -> Self {
-        Self {
-            sandboxes: api.list_sandboxes(),
-            health: api.health(),
-            readiness: api.readiness(),
-            metrics: api.metrics(),
-            profiles: api.profiles(),
-            templates: api.templates(),
-            snapshots: api.snapshots(),
-            images: api.images(),
-            events: api.events(),
-            jobs: api.jobs(),
-            meta: api.meta(),
-        }
+    fn load(api: &ApiClient, scope: &EventScope, paused: bool) -> Self {
+        // Bounded fan-out keeps an unavailable resource from serially delaying
+        // every panel. These workers finish before the refresh completes.
+        std::thread::scope(|threads| {
+            let inventory =
+                threads.spawn(|| (api.list_sandboxes(), api.profiles(), api.templates()));
+            let health =
+                threads.spawn(|| (api.health(), api.readiness(), api.metrics(), api.meta()));
+            let assets = threads.spawn(|| (api.snapshots(), api.images(), api.jobs()));
+            let events = (!paused).then(|| match scope {
+                EventScope::Global => api.events(),
+                EventScope::Sandbox(id) => api.sandbox_events(id),
+            });
+            let failed = || "refresh worker failed".to_owned();
+            let (sandboxes, profiles, templates) = inventory
+                .join()
+                .unwrap_or_else(|_| (Err(failed()), Err(failed()), Err(failed())));
+            let (health, readiness, metrics, meta) = health
+                .join()
+                .unwrap_or_else(|_| (Err(failed()), Err(failed()), Err(failed()), Err(failed())));
+            let (snapshots, images, jobs) = assets
+                .join()
+                .unwrap_or_else(|_| (Err(failed()), Err(failed()), Err(failed())));
+            Self {
+                sandboxes,
+                health,
+                readiness,
+                metrics,
+                profiles,
+                templates,
+                snapshots,
+                images,
+                events,
+                jobs,
+                meta,
+            }
+        })
     }
 }
 
@@ -80,16 +104,28 @@ impl CordonApp {
             self.error = None;
         }
         let api = self.api.clone();
+        let epoch = self.operations.connection_epoch;
+        let scope = self.operations.event_scope.clone();
+        let paused = self.operations.events_paused;
+        let request_scope = scope.clone();
         cx.spawn(async move |weak, cx| {
             let data = cx
                 .background_executor()
-                .spawn(async move { RefreshData::load(&api) })
+                .spawn(async move { RefreshData::load(&api, &request_scope, paused) })
                 .await;
             let _ = weak.update(cx, |app, cx| {
-                app.refreshing = false;
-                if app.refresh_seq != seq {
+                if app.refresh_seq != seq || app.operations.connection_epoch != epoch {
                     return;
                 }
+                app.refreshing = false;
+                let data = if app.operations.event_scope != scope || app.operations.events_paused {
+                    RefreshData {
+                        events: None,
+                        ..data
+                    }
+                } else {
+                    data
+                };
                 app.apply_refresh(data, user);
                 if let Some(id) = app.selected_id.clone() {
                     app.refresh_job_async(cx, &id);
@@ -108,11 +144,17 @@ impl CordonApp {
         }
         match data.health {
             Ok(value) => self.health = Some(value),
-            Err(err) => errors.push(err),
+            Err(err) => {
+                self.health = None;
+                errors.push(err);
+            }
         }
         match data.readiness {
             Ok(value) => self.readiness = Some(value),
-            Err(err) => errors.push(err),
+            Err(err) => {
+                self.readiness = None;
+                errors.push(err);
+            }
         }
         match data.metrics {
             Ok(value) => self.metrics = Some(value),
@@ -135,8 +177,9 @@ impl CordonApp {
             Err(err) => errors.push(err),
         }
         match data.events {
-            Ok(value) => self.events = value,
-            Err(err) => errors.push(err),
+            Some(Ok(value)) => self.events = value,
+            Some(Err(err)) => errors.push(err),
+            None => {}
         }
         match data.jobs {
             Ok(value) => self.jobs = value,
@@ -157,7 +200,9 @@ impl CordonApp {
             if user {
                 self.status = self.t("status.refreshed").to_owned();
             }
-            self.error = None;
+            if user {
+                self.error = None;
+            }
         } else {
             self.poll_failures = self.poll_failures.saturating_add(1);
             self.error = errors.into_iter().next();
@@ -174,28 +219,50 @@ impl CordonApp {
         }
         self.job_refreshing = true;
         let api = self.api.clone();
+        let epoch = self.operations.connection_epoch;
+        let selected_job = self.operations.selected_job.clone();
+        let requested_job = selected_job.clone();
+        let paused = self.operations.logs_paused;
         let id = id.to_owned();
         let task_id = id.clone();
         cx.spawn(async move |weak, cx| {
             let (job, logs) = cx
                 .background_executor()
                 .spawn(async move {
-                    let job = api.sandbox_job(&task_id);
-                    let logs = api.sandbox_logs(&task_id, 400);
+                    let job = match requested_job.as_deref() {
+                        Some(job_id) => api.job(job_id),
+                        None => api.sandbox_job(&task_id),
+                    };
+                    let logs = if paused {
+                        Ok(Vec::new())
+                    } else {
+                        match requested_job.as_deref() {
+                            Some(job_id) => api.job_logs(job_id, 400),
+                            None => api.sandbox_logs(&task_id, 400),
+                        }
+                    };
                     (job, logs)
                 })
                 .await;
             let _ = weak.update(cx, |app, cx| {
+                if app.operations.connection_epoch != epoch {
+                    return;
+                }
                 app.job_refreshing = false;
-                if app.selected_id.as_deref() != Some(id.as_str()) {
+                if app.selected_id.as_deref() != Some(id.as_str())
+                    || app.operations.selected_job != selected_job
+                {
                     return;
                 }
                 match job {
                     Ok(Some(job)) => app.job = Some(job),
                     Ok(None) => app.job = None,
-                    Err(_) => {}
+                    Err(error) => app.error = Some(error),
                 }
-                if let Ok(logs) = logs {
+                if let Ok(logs) = logs
+                    && !paused
+                    && !app.operations.logs_paused
+                {
                     app.logs = logs;
                 }
                 cx.notify();
@@ -218,12 +285,16 @@ impl CordonApp {
         self.busy = true;
         self.error = None;
         let api = self.api.clone();
+        let epoch = self.operations.connection_epoch;
         cx.spawn(async move |weak, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { action(api) })
                 .await;
             let _ = weak.update(cx, |app, cx| {
+                if app.operations.connection_epoch != epoch {
+                    return;
+                }
                 app.pending_actions = app.pending_actions.saturating_sub(1);
                 app.busy = app.pending_actions > 0;
                 match result {
