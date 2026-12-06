@@ -32,7 +32,14 @@ pub fn list() -> Result<Vec<SnapshotInfo>, CordonError> {
 pub fn list_in(root: &Path) -> Result<Vec<SnapshotInfo>, CordonError> {
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            return Ok(Vec::new());
+        }
         Err(err) => return Err(err.into()),
     };
     let mut snapshots = Vec::new();

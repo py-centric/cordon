@@ -156,7 +156,9 @@ task deploy:microvm
 The sandbox supervisor cannot execute binaries from `~/.local/bin` or `/tmp`
 because the workload AppArmor profile masks the home directory and denies
 temporary-directory execution. Build a QEMU guest kernel from
-`deploy/microvm/kernel.config` before using `qemu-microvm`.
+`deploy/microvm/kernel.config` before using `qemu-microvm`. Image roots are
+`0755` so the launching user can read kernels and rootfs images; snapshots stay
+`0750` and private to the service account.
 
 If the proxy cannot bind `10.200.1.1:8080` and `ip addr show veth-host` reports
 no device even though `cordon-netns.service` is active, repair the provisioner:

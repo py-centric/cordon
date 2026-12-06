@@ -55,9 +55,10 @@ task deploy:microvm
 ```
 
 This creates the image and snapshot roots and copies `~/.local/bin/firecracker`
-to `/usr/lib/cordon/firecracker` when needed. Cordon resolves `firecracker` from
-`/usr/bin`, `/usr/local/bin`, and `/usr/lib/cordon` before falling back to the
-masked user home.
+to `/usr/lib/cordon/firecracker` when needed. Image roots are `0755` so the user
+launching the CLI can read them; snapshots stay `0750` and private to the service
+account. Cordon resolves `firecracker` from `/usr/bin`, `/usr/local/bin`, and
+`/usr/lib/cordon` before falling back to the masked user home.
 
 ## Verify
 

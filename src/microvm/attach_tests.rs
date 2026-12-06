@@ -271,3 +271,21 @@ fn microvm_doctor_checks_are_never_required() {
         "QEMU needs virtiofsd"
     );
 }
+
+#[test]
+fn attach_binds_the_kernel_image_for_qemu() {
+    let s = spec(
+        IsolationBackend::QemuMicrovm,
+        VmDiskMode::VirtioFsLive,
+        None,
+    );
+    let (plan, ws) = attached("untrusted-code", &s);
+    assert!(
+        plan.bwrap_argv.windows(3).any(|window| {
+            window[0] == "--ro-bind" && window[1] == KERNEL && window[2] == KERNEL
+        }),
+        "QEMU needs the kernel bind: {:?}",
+        plan.bwrap_argv
+    );
+    let _ = std::fs::remove_dir_all(ws);
+}
