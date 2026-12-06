@@ -7,7 +7,7 @@ Native desktop client for the Cordon control plane, built with `gpui-ce`.
 - List, create, edit, delete, compile, run, and stop persisted sandbox definitions.
 - Full MicroVM form: backend, vCPUs, memory, disk mode, kernel image, rootfs image, snapshot name, and disk/network rate limits.
 - Explicit clear controls for quotas, Cordonfile content, and the MicroVM block, so updates never silently keep stale state.
-- Reusable text editor with grapheme-aware cursor movement, composed-character input, selection, copy/paste, cut, undo, Home/End, and multiline Cordonfile editing.
+- Shaped text editor with grapheme-aware cursor movement, native IME composition, mouse caret placement and drag selection, selection highlighting, copy/paste/cut, undo/redo, word and document motion, find/replace, syntax highlighting, line numbers, soft wrap, and bounded buffers.
 - Profile, backend, disk-mode, config-format, image, and snapshot pickers.
 - Five-gate explainer, L7 policy simulator with presets, and arbitrary Cordonfile launch-plan preview.
 - Light, dark, and high-contrast themes plus `en`, `af`, and `zu` locale switching.
@@ -16,17 +16,17 @@ Native desktop client for the Cordon control plane, built with `gpui-ce`.
 - Keyboard navigation across sandbox and simulator fields, `Ctrl+Tab` field cycling, `Ctrl+PageUp`/`Ctrl+PageDown` monitor cycling, and `Enter`/`Escape` confirmation handling.
 - 5 second polling for health, readiness, metrics, jobs, events, snapshots, and images.
 - Parsed Doctor checks, audit event rows, job status, log tail, and plan gates.
-- Global job inventory, rendered AppArmor and network policy inspection, and service metadata with OpenAPI summary.
-- Audit and log filtering, severity and verdict chips, filtered JSONL copy, and typed job inventory.
-- Structured Cordonfile builder for mounts, masks, environment, domains, binaries, groups, and commands.
-- Resizable sandbox, form, and monitor panes with double-click reset and persisted ratios.
+- Global job inventory with per-job log selection, rendered AppArmor and network policy inspection, and service metadata with OpenAPI summary.
+- Audit and log filtering, scope selection, severity and verdict chips, pause controls, filtered JSONL copy, and typed job inventory.
+- Structured Cordonfile builder for mounts, masks, environment, domains, binaries, groups, and commands, with server-side validation, normalization, schema loading, and real template content.
+- Resizable sandbox, form, and monitor panes with double-click reset, persisted ratios, keyboard nudges, responsive breakpoints, and explicit bulk stop/delete and sandbox duplication.
 - Persisted workbench settings for theme, locale, density, font size, tab width, line numbers, soft wrap, and pane ratios.
-- Named Firecracker snapshot creation that pauses the guest before writing `vm.snap` and `vm.mem`, explicit restore-and-run confirmation, progress, and deletion.
+- Named Firecracker snapshot creation with a dedicated output-name field, explicit restore-and-run confirmation against the captured sandbox identity, job progress, and deletion.
 - Delete and discard-edit confirmation dialogs, unsaved-change tracking, and selection by sandbox id.
 - Bearer token support through `CORDON_API_TOKEN` or `CORDON_API_TOKEN_FILE`.
 - Refuses to send a bearer token over plain HTTP to a non-loopback host.
 - RFC 7807 problem details with trace IDs, bounded response sizes, path-segment encoding, and `Idempotency-Key` on mutations.
-- Connection panel with base URL, auth mode, server version, health/readiness, poll state, a test action, and redacted diagnostics copied to the clipboard.
+- Connection panel with session-only URL and bearer-token reconfiguration, auth mode, server version, health/readiness, poll state, a test action, and redacted diagnostics copied to the clipboard. Credentials are never persisted or included in diagnostics.
 - Branded desktop icon, checksum verification, a temporary-prefix package check, an uninstall path, and an opt-in RSS soak harness.
 
 ## Run

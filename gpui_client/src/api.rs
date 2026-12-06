@@ -47,12 +47,15 @@ impl ApiClient {
                     "refusing to send a bearer token over plain HTTP to {base}; use HTTPS or a loopback address"
                 ));
             }
-            let value = HeaderValue::from_str(&format!("Bearer {token}"))
+            let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
                 .map_err(|e| format!("invalid API token: {e}"))?;
+            value.set_sensitive(true);
             headers.insert(AUTHORIZATION, value);
         }
         let client = Client::builder()
             .default_headers(headers)
+            // No redirects, including same-origin HTTPS-to-HTTP downgrades.
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .map_err(|e| format!("HTTP client: {e}"))?;
@@ -81,42 +84,6 @@ impl ApiClient {
             return Ok(Value::Null);
         }
         serde_json::from_str(&text).map_err(|e| format!("parse response: {e}"))
-    }
-
-    fn request_text(
-        &self,
-        method: &str,
-        path: &str,
-        body: Option<Value>,
-    ) -> Result<String, String> {
-        let url = format!("{}{path}", self.base);
-        let mut request = self.client.request(
-            reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| format!("method: {e}"))?,
-            &url,
-        );
-        if method == "POST" {
-            request = request.header("Idempotency-Key", new_idempotency_key());
-        }
-        let response = if let Some(body) = body {
-            request.json(&body).send()
-        } else {
-            request.send()
-        }
-        .map_err(|e| format!("{method} {path}: {e}"))?;
-        let status = response.status();
-        let bytes = response
-            .bytes()
-            .map_err(|e| format!("read response: {e}"))?;
-        if bytes.len() > MAX_RESPONSE_BYTES {
-            return Err(format!(
-                "{method} {path} -> {status}: response exceeds {MAX_RESPONSE_BYTES} bytes"
-            ));
-        }
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        if !status.is_success() {
-            return Err(format_problem(method, path, status.as_u16(), &text));
-        }
-        Ok(text)
     }
 
     /// Lists sandboxes.
@@ -378,7 +345,11 @@ pub(crate) use crate::api_support::{
 };
 
 mod api_extra;
+mod transport;
 
 #[cfg(test)]
 #[path = "api_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod security_tests;

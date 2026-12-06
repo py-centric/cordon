@@ -61,6 +61,12 @@ pub enum Field {
     LogSearch,
     /// Cordonfile builder entry input.
     BuilderInput,
+    /// Session-only control-plane URL.
+    ConnectionUrl,
+    /// Session-only bearer credential.
+    ConnectionToken,
+    /// Snapshot output name, separate from restore configuration.
+    SnapshotName,
 }
 
 impl Field {
@@ -144,6 +150,9 @@ impl Field {
             Self::EventSearch => "field.search",
             Self::LogSearch => "field.search",
             Self::BuilderInput => "builder.value",
+            Self::ConnectionUrl => "connection.base",
+            Self::ConnectionToken => "connection.token",
+            Self::SnapshotName => "field.vm_snapshot",
         }
     }
 
@@ -331,8 +340,15 @@ pub enum ConfirmAction {
     DiscardAndSelect(String),
     /// Discard edits and start a new form.
     DiscardAndNew,
-    /// Restore a named snapshot into the selected sandbox and run it.
-    RestoreSnapshot(String),
+    /// Restore to the exact target confirmed by the operator.
+    RestoreTarget {
+        sandbox_id: String,
+        snapshot: String,
+    },
+    /// Stop the captured sandbox.
+    StopSandbox(String),
+    /// Confirm a bulk action against a captured list.
+    Bulk { ids: Vec<String>, delete: bool },
 }
 
 impl ConfirmAction {
@@ -343,9 +359,26 @@ impl ConfirmAction {
             Self::DeleteSnapshot(name) => tr(locale, "confirm.delete_snapshot").replace("{}", name),
             Self::DiscardAndSelect(id) => tr(locale, "confirm.discard_select").replace("{}", id),
             Self::DiscardAndNew => tr(locale, "confirm.discard_new").to_owned(),
-            Self::RestoreSnapshot(name) => {
-                tr(locale, "confirm.restore_snapshot").replace("{}", name)
-            }
+            Self::RestoreTarget {
+                sandbox_id,
+                snapshot,
+            } => format!(
+                "{}: {sandbox_id}",
+                tr(locale, "confirm.restore_snapshot").replace("{}", snapshot)
+            ),
+            Self::StopSandbox(id) => format!("{}: {id}", tr(locale, "toolbar.stop")),
+            Self::Bulk { ids, delete } => format!(
+                "{}: {}",
+                tr(
+                    locale,
+                    if *delete {
+                        "toolbar.delete"
+                    } else {
+                        "toolbar.stop"
+                    }
+                ),
+                ids.join(", ")
+            ),
         }
     }
 }

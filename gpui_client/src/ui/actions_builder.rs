@@ -36,6 +36,21 @@ impl CordonApp {
             return;
         }
         self.sync_form();
+        if !self.form.config_content.trim().is_empty() {
+            if !self.form.config_format.eq_ignore_ascii_case("cordonfile") {
+                self.error = Some(
+                    "Keep raw mode: the builder cannot safely replace another config format"
+                        .to_owned(),
+                );
+                return;
+            }
+            if let Err(error) =
+                crate::cordonfile_builder::CordonfileDraft::parse(&self.form.config_content)
+            {
+                self.error = Some(error);
+                return;
+            }
+        }
         self.builder.profile = self.form.profile.clone();
         self.builder.name = self.form.name.clone();
         self.builder.workspace = self.form.workspace.clone();
@@ -48,11 +63,13 @@ impl CordonApp {
                 }
             }
         }
-        if let Err(error) = self.builder.validate() {
-            self.error = Some(error);
-            return;
-        }
-        let rendered = self.builder.render();
+        let rendered = match self.builder.render_checked() {
+            Ok(rendered) => rendered,
+            Err(error) => {
+                self.error = Some(error);
+                return;
+            }
+        };
         self.set_text(Field::ConfigFormat, "cordonfile");
         self.set_text(Field::Config, rendered);
         if !self.builder.cmd.is_empty() {

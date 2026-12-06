@@ -147,3 +147,41 @@ fn grapheme_clusters_move_and_delete_as_one_unit() {
     editor.delete();
     assert_eq!(editor.text(), "x");
 }
+
+#[test]
+fn find_next_replace_and_replace_all_are_unicode_safe() {
+    let mut editor = TextEditor::new("alpha beta alpha", false);
+    editor.document_start(false);
+    assert!(editor.find_next("alpha", false));
+    assert_eq!(editor.selected_text(), Some("alpha"));
+    assert!(editor.find_next("alpha", false));
+    assert_eq!(editor.selection(), Some((11, 16)));
+    assert!(editor.find_next("alpha", true));
+    assert_eq!(editor.selection(), Some((0, 5)));
+    assert!(!editor.find_next("missing", false));
+
+    editor.select_range(0..5);
+    assert!(editor.replace_match("alpha", "A"));
+    assert_eq!(editor.text(), "A beta alpha");
+    assert_eq!(editor.replace_all("alpha", "X"), 1);
+    assert_eq!(editor.text(), "A beta X");
+
+    let mut unicode = TextEditor::new("éé", false);
+    unicode.document_start(false);
+    assert!(unicode.find_next("é", false));
+    assert_eq!(unicode.selected_text(), Some("é"));
+    assert_eq!(unicode.replace_all("é", "e"), 2);
+    assert_eq!(unicode.text(), "ee");
+}
+
+#[test]
+fn find_panel_starts_with_selection_and_replace_mode() {
+    let mut editor = TextEditor::new("query", false);
+    editor.select_all();
+    editor.open_find(true);
+    let panel = editor.find.as_ref().unwrap_or_else(|| panic!("find panel"));
+    assert_eq!(panel.query.text(), "query");
+    assert!(panel.replace);
+    editor.find_next("query", false);
+    assert_eq!(editor.selected_text(), Some("query"));
+}

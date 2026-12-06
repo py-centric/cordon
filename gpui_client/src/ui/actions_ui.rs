@@ -2,7 +2,7 @@
 
 use gpui::{Context, Window};
 
-use crate::api::{ImageInfo, Template};
+use crate::api::ImageInfo;
 use crate::form::SandboxForm;
 
 use super::{ConfirmAction, CordonApp, Field, PanelTab, SimulatorPreset};
@@ -14,7 +14,16 @@ impl CordonApp {
             self.error = Some(self.t("status.select_snapshot").to_owned());
             return;
         };
-        let name = self.text(Field::VmSnapshot);
+        if self.busy
+            || self.dirty()
+            || !self.form.microvm_enabled
+            || self.form.microvm.backend != "firecracker"
+            || self.form.microvm.disk_mode == "snapshot-restore"
+        {
+            self.error = Some(self.t("status.save_before_run").to_owned());
+            return;
+        }
+        let name = self.text(Field::SnapshotName);
         if name.trim().is_empty() {
             self.error = Some(self.t("status.snapshot_name_required").to_owned());
             return;
@@ -34,51 +43,6 @@ impl CordonApp {
         );
     }
 
-    /// Restores a snapshot into the selected sandbox and starts it.
-    pub(crate) fn restore_snapshot(&mut self, name: String, cx: &mut Context<Self>) {
-        let Some(id) = self.selected_id.clone() else {
-            self.error = Some(self.t("status.select_snapshot").to_owned());
-            return;
-        };
-        self.apply_snapshot(&name);
-        self.sync_form();
-        if let Err(error) = self.restore_ready(&name) {
-            self.error = Some(error);
-            return;
-        }
-        if let Err(error) = self.form.validate() {
-            self.error = Some(error);
-            return;
-        }
-        let form = self.form.clone();
-        let revision = self.form_revision;
-        self.spawn_action(
-            cx,
-            {
-                let id = id.clone();
-                move |api| {
-                    let record = api.update_sandbox(&id, &form, None)?;
-                    let job = api.run_sandbox(&id)?;
-                    Ok((record, job))
-                }
-            },
-            move |app, cx, (record, job)| {
-                let loaded = SandboxForm::from_record(&record);
-                if app.form_revision == revision {
-                    app.load_form(loaded.clone());
-                }
-                app.loaded = loaded;
-                app.selected_id = Some(id.clone());
-                app.snapshot_job = Some(job.clone());
-                app.job = Some(job);
-                app.tab = PanelTab::Logs;
-                app.status = app.t("status.restore_started").to_owned();
-                app.refresh_job_async(cx, &id);
-                app.refresh_async(cx, false);
-            },
-        );
-    }
-
     /// Requests deletion of a snapshot.
     pub(crate) fn delete_snapshot(&mut self, name: String) {
         self.confirm = Some(ConfirmAction::DeleteSnapshot(name));
@@ -86,6 +50,9 @@ impl CordonApp {
 
     /// Requests selecting a sandbox, guarding unsaved edits.
     pub(crate) fn request_select(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         if self.dirty() {
             self.confirm = Some(ConfirmAction::DiscardAndSelect(id));
         } else {
@@ -95,6 +62,9 @@ impl CordonApp {
 
     /// Requests a new form, guarding unsaved edits.
     pub(crate) fn request_new(&mut self) {
+        if self.busy {
+            return;
+        }
         if self.dirty() {
             self.confirm = Some(ConfirmAction::DiscardAndNew);
         } else {
@@ -116,6 +86,10 @@ impl CordonApp {
         self.load_form(form.clone());
         self.loaded = form;
         self.selected_id = Some(id.to_owned());
+        self.policy_profile = record.profile.clone();
+        self.policy_text = None;
+        self.network_text = None;
+        self.operations.selected_job = None;
         self.plan = None;
         self.job = None;
         self.logs.clear();
@@ -129,6 +103,7 @@ impl CordonApp {
         self.load_form(form.clone());
         self.loaded = form;
         self.selected_id = None;
+        self.operations.selected_job = None;
         self.plan = None;
         self.job = None;
         self.logs.clear();
@@ -173,7 +148,16 @@ impl CordonApp {
             }
             ConfirmAction::DiscardAndSelect(id) => self.do_select(&id, cx),
             ConfirmAction::DiscardAndNew => self.do_new(),
-            ConfirmAction::RestoreSnapshot(name) => self.restore_snapshot(name, cx),
+            ConfirmAction::RestoreTarget {
+                sandbox_id,
+                snapshot,
+            } => self.restore_target(sandbox_id, snapshot, cx),
+            ConfirmAction::StopSandbox(id) => self.spawn_action(
+                cx,
+                move |api| api.stop_sandbox(&id),
+                |app, cx, _| app.refresh_async(cx, false),
+            ),
+            ConfirmAction::Bulk { ids, delete } => self.run_bulk(ids, delete, cx),
         }
     }
 
@@ -225,11 +209,20 @@ impl CordonApp {
 
     /// Loads rendered AppArmor and network policy for the selected profile.
     pub(crate) fn load_policy(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         let profile = self.policy_profile.clone();
+        let requested_profile = profile.clone();
+        self.policy_text = None;
+        self.network_text = None;
         self.spawn_action(
             cx,
             move |api| Ok((api.apparmor_policy(&profile), api.network_policy(&profile))),
-            |app, _cx, (apparmor, network)| {
+            move |app, _cx, (apparmor, network)| {
+                if app.policy_profile != requested_profile {
+                    return;
+                }
                 match apparmor {
                     Ok(text) => app.policy_text = Some(text),
                     Err(error) => app.error = Some(error),
@@ -246,6 +239,9 @@ impl CordonApp {
 
     /// Selects the profile used by the policy inspector.
     pub(crate) fn select_policy_profile(&mut self, profile: String, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         self.policy_profile = profile;
         self.load_policy(cx);
     }
@@ -284,14 +280,18 @@ impl CordonApp {
 
     /// Loads audit events for the selected sandbox, or global events.
     pub(crate) fn load_events(&mut self, cx: &mut Context<Self>) {
-        let selected = self.selected_id.clone();
+        let scope = self.operations.event_scope.clone();
+        let requested_scope = scope.clone();
         self.spawn_action(
             cx,
-            move |api| match selected.as_deref() {
-                Some(id) => api.sandbox_events(id),
-                None => api.events(),
+            move |api| match &scope {
+                super::operations::EventScope::Sandbox(id) => api.sandbox_events(id),
+                super::operations::EventScope::Global => api.events(),
             },
-            |app, _cx, events| {
+            move |app, _cx, events| {
+                if app.operations.event_scope != requested_scope || app.operations.events_paused {
+                    return;
+                }
                 app.events = events;
                 app.tab = PanelTab::Events;
                 app.status = app.t("status.events").to_owned();
@@ -378,7 +378,8 @@ impl CordonApp {
     }
 
     /// Applies a reproducible template's base profile.
-    pub(crate) fn apply_template(&mut self, template: &Template) {
+    #[cfg(test)]
+    pub(crate) fn apply_template(&mut self, template: &crate::api::Template) {
         self.set_text(Field::Profile, template.base_profile.clone());
         self.status = self.t("status.template").replace("{}", &template.slug);
     }

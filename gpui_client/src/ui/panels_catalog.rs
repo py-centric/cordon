@@ -161,7 +161,7 @@ pub(super) fn templates(
                     .child(
                         chip(("use-template", index), app.t("toolbar.use"), false, colors)
                             .on_click(cx.listener(move |app, _, _, cx| {
-                                app.apply_template(&applied);
+                                app.load_template(&applied, cx);
                                 cx.notify();
                             })),
                     )

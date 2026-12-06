@@ -25,27 +25,52 @@ impl CordonApp {
             .expect("name editor")
     }
 
-    fn active_editor_mut(&mut self) -> &mut TextEditor {
-        match self.active_field {
-            Field::Search => &mut self.search,
-            Field::JobSearch => &mut self.job_search,
-            Field::EventSearch => &mut self.event_search,
-            Field::LogSearch => &mut self.log_search,
-            Field::BuilderInput => &mut self.builder_input,
-            Field::SimProfile => &mut self.simulator.profile,
-            Field::SimUrl => &mut self.simulator.url,
-            Field::SimMethod => &mut self.simulator.method,
-            Field::SimBody => &mut self.simulator.body,
-            _ => {
-                if self.editors.contains_key(&self.active_field) {
-                    return self
-                        .editors
-                        .get_mut(&self.active_field)
-                        .expect("active editor");
-                }
-                self.editors.get_mut(&Field::Name).expect("name editor")
+    pub(super) fn active_editor_mut(&mut self) -> &mut TextEditor {
+        let field = self.active_field;
+        let field = if self.editor(field).is_some() {
+            field
+        } else {
+            Field::Name
+        };
+        self.editor_mut(field).expect("name editor")
+    }
+
+    pub(super) fn input_editor(&self) -> &TextEditor {
+        let editor = self.active_editor();
+        editor.find.as_ref().map_or(editor, |panel| {
+            if panel.replacement_active {
+                &panel.replacement
+            } else {
+                &panel.query
             }
+        })
+    }
+
+    #[allow(clippy::unnecessary_unwrap)]
+    pub(super) fn input_editor_mut(&mut self) -> &mut TextEditor {
+        let editor = self.active_editor_mut();
+        if editor.find.is_some() {
+            let panel = editor.find.as_mut().unwrap();
+            if panel.replacement_active {
+                &mut panel.replacement
+            } else {
+                &mut panel.query
+            }
+        } else {
+            editor
         }
+    }
+
+    pub(super) fn editor_input_enabled(&self) -> bool {
+        self.confirm.is_none() && (!self.active_field.is_microvm() || self.form.microvm_enabled)
+    }
+
+    pub(super) fn finish_editor_edit(&mut self, before: String, cx: &mut Context<Self>) {
+        self.sync_form();
+        if self.text(self.active_field) != before {
+            self.mark_field_edited(self.active_field);
+        }
+        cx.notify();
     }
 
     pub(crate) fn handle_key(
@@ -66,16 +91,62 @@ impl CordonApp {
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
         let command = modifiers.control || modifiers.platform;
+        if !self.editor_input_enabled() {
+            return;
+        }
+        let edited = self.active_field;
+        let before = self.text(edited);
+        if command && matches!(key, "f" | "h") && edited != Field::ConnectionToken {
+            self.active_editor_mut().open_find(key == "h");
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if self.active_editor().find.is_some() {
+            match key {
+                "escape" => self.active_editor_mut().find = None,
+                "tab" => {
+                    if let Some(panel) = self.active_editor_mut().find.as_mut() {
+                        panel.replacement_active = panel.replace && !panel.replacement_active;
+                    }
+                }
+                "enter" => {
+                    if let Some(panel) = self.active_editor().find.as_ref() {
+                        let query = panel.query.text().to_owned();
+                        let replacement = panel.replacement.text().to_owned();
+                        if command && modifiers.shift {
+                            self.active_editor_mut().replace_all(&query, &replacement);
+                        } else if command {
+                            self.active_editor_mut().replace_match(&query, &replacement);
+                        } else {
+                            self.active_editor_mut().find_next(&query, modifiers.shift);
+                        }
+                    }
+                }
+                _ => {
+                    self.handle_input_key(key, command, modifiers.shift, cx);
+                    self.finish_editor_edit(before, cx);
+                    return;
+                }
+            }
+            self.finish_editor_edit(before, cx);
+            cx.stop_propagation();
+            return;
+        }
         if command {
             match key {
                 "a" => self.active_editor_mut().select_all(),
                 "c" => {
-                    if let Some(text) = self.active_editor().selected_text() {
+                    if edited != Field::ConnectionToken
+                        && let Some(text) = self.active_editor().selected_text()
+                    {
                         cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
                     }
                 }
                 "x" => {
-                    if let Some(text) = self.active_editor_mut().cut() {
+                    if edited != Field::ConnectionToken
+                        && let Some(text) = self.active_editor_mut().cut()
+                    {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
                         self.sync_form();
                     }
@@ -110,12 +181,10 @@ impl CordonApp {
                 "d" if modifiers.shift => self.cycle_density(),
                 _ => {}
             }
-            self.sync_form();
-            cx.notify();
+            self.finish_editor_edit(before, cx);
+            cx.stop_propagation();
             return;
         }
-        let edited = self.active_field;
-        let before = self.text(edited);
         match key {
             "backspace" => self.active_editor_mut().backspace(),
             "delete" => self.active_editor_mut().delete(),
@@ -152,6 +221,14 @@ impl CordonApp {
                 self.active_editor_mut().insert(&format!("\n{indent}"));
             }
             "enter" if edited.is_filter() => {}
+            "enter" if matches!(edited, Field::ConnectionUrl | Field::ConnectionToken) => {
+                self.reconnect(cx);
+                return;
+            }
+            "enter" if edited == Field::SnapshotName => {
+                self.create_snapshot(cx);
+                return;
+            }
             "enter" if edited.is_builder() => {
                 self.add_builder_entry(cx);
                 return;
@@ -160,17 +237,41 @@ impl CordonApp {
                 self.save(cx);
                 return;
             }
-            "space" => self.active_editor_mut().insert(" "),
-            key if key.chars().count() == 1 => {
-                let text = event.keystroke.key_char.as_deref().unwrap_or(key);
-                self.active_editor_mut().insert(text);
+            // Printable text is delivered exclusively by EntityInputHandler.
+            _ => return,
+        }
+        self.finish_editor_edit(before, cx);
+        cx.stop_propagation();
+    }
+
+    fn handle_input_key(&mut self, key: &str, command: bool, shift: bool, cx: &mut Context<Self>) {
+        match (command, key) {
+            (true, "a") => self.input_editor_mut().select_all(),
+            (true, "c") => {
+                if let Some(text) = self.input_editor().selected_text() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+                }
             }
-            _ => {}
+            (true, "x") => {
+                if let Some(text) = self.input_editor_mut().cut() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+            }
+            (true, "v") => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    self.input_editor_mut().insert(&text);
+                }
+            }
+            (true, "z") if shift => self.input_editor_mut().redo(),
+            (true, "z") => self.input_editor_mut().undo(),
+            (false, "left") => self.input_editor_mut().left(shift),
+            (false, "right") => self.input_editor_mut().right(shift),
+            (false, "home") => self.input_editor_mut().home(shift),
+            (false, "end") => self.input_editor_mut().end(shift),
+            (false, "backspace") => self.input_editor_mut().backspace(),
+            (false, "delete") => self.input_editor_mut().delete(),
+            _ => return,
         }
-        self.sync_form();
-        if self.text(edited) != before {
-            self.mark_field_edited(edited);
-        }
-        cx.notify();
+        cx.stop_propagation();
     }
 }

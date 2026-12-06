@@ -65,18 +65,18 @@ impl Palette {
                 container: rgb(0xFFFFFF),
                 selected: rgb(0xDBEAFE),
                 text: rgb(0x0F172A),
-                disabled: rgb(0x64748B),
+                disabled: rgb(0x475569),
                 accent: rgb(0x2563EB),
-                danger: rgb(0xDC2626),
-                success: rgb(0x16A34A),
-                warning: rgb(0xD97706),
+                danger: rgb(0xB91C1C),
+                success: rgb(0x166534),
+                warning: rgb(0x92400E),
                 border: rgb(0xCBD5E1),
                 overlay: rgba(0x0F172A99),
             },
             ThemePreset::Dark => Self {
                 background: rgb(0x0B1220),
                 container: rgb(0x111827),
-                selected: rgb(0x1E3A8A),
+                selected: rgb(0x172554),
                 text: rgb(0xE5E7EB),
                 disabled: rgb(0x94A3B8),
                 accent: rgb(0x60A5FA),
@@ -89,7 +89,7 @@ impl Palette {
             ThemePreset::HighContrast => Self {
                 background: rgb(0x000000),
                 container: rgb(0x000000),
-                selected: rgb(0x333300),
+                selected: rgb(0x000000),
                 text: rgb(0xFFFFFF),
                 disabled: rgb(0xFFFF00),
                 accent: rgb(0xFFFF00),
@@ -125,12 +125,56 @@ mod tests {
         assert_eq!(light.background, rgb(0xF8FAFC));
         assert_eq!(light.container, rgb(0xFFFFFF));
         assert_eq!(light.selected, rgb(0xDBEAFE));
-        assert_eq!(light.disabled, rgb(0x64748B));
+        assert_eq!(light.disabled, rgb(0x475569));
         let dark = Palette::for_preset(ThemePreset::Dark);
         assert_eq!(dark.background, rgb(0x0B1220));
         assert_eq!(dark.container, rgb(0x111827));
-        assert_eq!(dark.selected, rgb(0x1E3A8A));
+        assert_eq!(dark.selected, rgb(0x172554));
         assert_eq!(dark.disabled, rgb(0x94A3B8));
+    }
+
+    #[test]
+    fn semantic_text_meets_contrast_on_every_surface() {
+        let luminance = |color: Rgba| {
+            let channel = |v: f32| {
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * channel(color.color.red)
+                + 0.7152 * channel(color.color.green)
+                + 0.0722 * channel(color.color.blue)
+        };
+        for preset in [
+            ThemePreset::Light,
+            ThemePreset::Dark,
+            ThemePreset::HighContrast,
+        ] {
+            let palette = Palette::for_preset(preset);
+            let minimum = if preset == ThemePreset::HighContrast {
+                7.0
+            } else {
+                4.5
+            };
+            for text in [
+                palette.text,
+                palette.disabled,
+                palette.danger,
+                palette.success,
+                palette.warning,
+            ] {
+                for surface in [palette.background, palette.container, palette.selected] {
+                    let a = luminance(text);
+                    let b = luminance(surface);
+                    assert!(
+                        (a.max(b) + 0.05) / (a.min(b) + 0.05) >= minimum,
+                        "{preset:?}: {text:?} on {surface:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
