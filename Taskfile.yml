@@ -17,6 +17,16 @@ vars:
       fi
 
 tasks:
+  test:cov:
+    desc: Run Rust tests with branch coverage
+    env:
+      RUSTC_BOOTSTRAP: '1'
+      LLVM_COV: '{{.LLVM_COV | default "llvm-cov"}}'
+      LLVM_PROFDATA: '{{.LLVM_PROFDATA | default "llvm-profdata"}}'
+      CORDON_APPARMOR_TEST_PROFILE: agent_shell
+    cmds:
+      - cargo llvm-cov --branch --offline --features test-support
+
   default:
     desc: 'Display available Cordon tasks'
     cmds:

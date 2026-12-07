@@ -61,3 +61,12 @@ tea.db-wal
 Thumbs.db
 desktop.ini
 *.swp
+# Packaging build artifacts (PyCentric pc package)
+dist/*.AppImage
+dist/*.flatpak
+dist/AppDir/
+dist/flatpak-build/
+dist/flatpak-repo/
+dist/bin/
+dist/android/
+tea.db
