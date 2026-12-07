@@ -1,5 +1,7 @@
 # Rust / Cargo build artifacts
 /target/
+target/
+*.AppImage
 **/*.rs.bk
 
 # Compiled local binaries
