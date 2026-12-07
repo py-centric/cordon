@@ -1,0 +1,25 @@
+[package]
+name = "cordon-gpui"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "Native GPUI desktop companion for Cordon Linux execution sandboxes"
+publish = false
+
+[[bin]]
+name = "cordon-gpui"
+path = "src/main.rs"
+
+[dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", rev = "a3ce8d5e88e35697b2ba1cf9cb3c6816089b8281", package = "gpui" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "a3ce8d5e88e35697b2ba1cf9cb3c6816089b8281", package = "gpui_platform", features = ["font-kit", "wayland", "x11"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
