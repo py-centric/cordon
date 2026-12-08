@@ -24,14 +24,20 @@ fn main() {
     );
 
     application().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(1240.0), px(800.0)), cx);
+        let bounds = Bounds::centered(None, size(px(1280.0), px(840.0)), cx);
         let url_clone = api_url.clone();
         let _ = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            |_window, cx| cx.new(|_cx| CordonWorkspace::new(url_clone)),
+            |window, cx| {
+                cx.new(|cx| {
+                    let ws = CordonWorkspace::new(url_clone, cx);
+                    window.focus(&ws.focus_handle, cx);
+                    ws
+                })
+            },
         );
         cx.activate(true);
     });
