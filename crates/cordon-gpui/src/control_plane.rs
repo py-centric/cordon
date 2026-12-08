@@ -156,7 +156,10 @@ mod tests {
     #[test]
     fn parses_host_port_cleanly() {
         assert_eq!(parse_host_port("http://127.0.0.1:8095"), "127.0.0.1:8095");
-        assert_eq!(parse_host_port("http://127.0.0.1:8095/health"), "127.0.0.1:8095");
+        assert_eq!(
+            parse_host_port("http://127.0.0.1:8095/health"),
+            "127.0.0.1:8095"
+        );
         assert_eq!(parse_host_port("127.0.0.1"), "127.0.0.1:8095");
     }
 

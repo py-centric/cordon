@@ -73,11 +73,19 @@ impl SandboxProfile {
     pub fn description(self) -> &'static str {
         match self {
             Self::Strict => "Offline air-gapped execution with RO rootfs and zero egress.",
-            Self::Dev => "Workspace RW mount with curated registry egress (crates.io, PyPI, GitHub).",
+            Self::Dev => {
+                "Workspace RW mount with curated registry egress (crates.io, PyPI, GitHub)."
+            }
             Self::Web => "HTTPS-only L7 egress with private RFC1918 and cloud metadata SSRF deny.",
-            Self::AiAgent => "Strict prompt-injection blast-radius cap: scoped workspace + API allowlist.",
-            Self::Ci => "Reproducible build runner with cgroup v2 CPU/RAM/PID caps and audit trail.",
-            Self::MicroVm => "Fail-closed KVM/Firecracker MicroVM boundary for untrusted multi-tenant code.",
+            Self::AiAgent => {
+                "Strict prompt-injection blast-radius cap: scoped workspace + API allowlist."
+            }
+            Self::Ci => {
+                "Reproducible build runner with cgroup v2 CPU/RAM/PID caps and audit trail."
+            }
+            Self::MicroVm => {
+                "Fail-closed KVM/Firecracker MicroVM boundary for untrusted multi-tenant code."
+            }
         }
     }
 
@@ -253,7 +261,8 @@ pub fn default_five_gates() -> Vec<GatePolicy> {
             number: 1,
             name: "User + Mount Namespace".to_string(),
             mechanism: "bubblewrap (bwrap) unprivileged userns + RO /usr + tmpfs /tmp".to_string(),
-            summary: "Isolates filesystem tree, PID namespace, and strips host HOME/env secrets.".to_string(),
+            summary: "Isolates filesystem tree, PID namespace, and strips host HOME/env secrets."
+                .to_string(),
             enabled: true,
             weight: 25,
         },
@@ -261,8 +270,11 @@ pub fn default_five_gates() -> Vec<GatePolicy> {
             id: "gate-2-apparmor".to_string(),
             number: 2,
             name: "AppArmor 4.0 MAC Profile".to_string(),
-            mechanism: "apparmor_parser profile confinement (deny ptrace, mount, raw net)".to_string(),
-            summary: "Kernel mandatory access control preventing privilege escalation and /proc abuse.".to_string(),
+            mechanism: "apparmor_parser profile confinement (deny ptrace, mount, raw net)"
+                .to_string(),
+            summary:
+                "Kernel mandatory access control preventing privilege escalation and /proc abuse."
+                    .to_string(),
             enabled: true,
             weight: 20,
         },
@@ -271,7 +283,8 @@ pub fn default_five_gates() -> Vec<GatePolicy> {
             number: 3,
             name: "Seccomp-BPF Syscall Filter".to_string(),
             mechanism: "Deny io_uring, bpf, userfaultfd, kexec_load, ptrace".to_string(),
-            summary: "Blocks high-risk kernel attack surface syscalls inside the sandbox.".to_string(),
+            summary: "Blocks high-risk kernel attack surface syscalls inside the sandbox."
+                .to_string(),
             enabled: true,
             weight: 20,
         },
@@ -279,8 +292,10 @@ pub fn default_five_gates() -> Vec<GatePolicy> {
             id: "gate-4-netns-l7".to_string(),
             number: 4,
             name: "NetNS + L3-L7 Egress Proxy".to_string(),
-            mechanism: "Isolated network namespace with default-deny DNS/HTTP/TLS allowlist".to_string(),
-            summary: "Prevents SSRF, cloud IMDS exfiltration, and lateral RFC1918 scanning.".to_string(),
+            mechanism: "Isolated network namespace with default-deny DNS/HTTP/TLS allowlist"
+                .to_string(),
+            summary: "Prevents SSRF, cloud IMDS exfiltration, and lateral RFC1918 scanning."
+                .to_string(),
             enabled: true,
             weight: 20,
         },
@@ -304,20 +319,56 @@ pub fn default_hardening_checks(gates: &[GatePolicy]) -> Vec<HardeningCheck> {
     let g4 = gates.get(3).map(|g| g.enabled).unwrap_or(false);
     let g5 = gates.get(4).map(|g| g.enabled).unwrap_or(false);
     vec![
-        HardeningCheck { code: "CH-01".to_string(), title: "Zero host /dev/kvm or raw disk exposure".to_string(), enforced: g1 },
-        HardeningCheck { code: "CH-02".to_string(), title: "Sanitized environment (no AWS/GCP/SSH keys)".to_string(), enforced: g1 },
-        HardeningCheck { code: "CH-03".to_string(), title: "Loopback and abstract Unix socket isolation".to_string(), enforced: g4 },
-        HardeningCheck { code: "CH-04".to_string(), title: "AppArmor 4.0 fail-closed confinement".to_string(), enforced: g2 },
-        HardeningCheck { code: "CH-05".to_string(), title: "Cloud IMDS (169.254.169.254) SSRF block".to_string(), enforced: g4 },
-        HardeningCheck { code: "CH-06".to_string(), title: "Seccomp deny io_uring / bpf / userfaultfd".to_string(), enforced: g3 },
-        HardeningCheck { code: "CH-07".to_string(), title: "Cgroup v2 PIDs + memory hard ceiling".to_string(), enforced: g5 },
-        HardeningCheck { code: "CH-08".to_string(), title: "Immutable JSON audit log emission".to_string(), enforced: true },
+        HardeningCheck {
+            code: "CH-01".to_string(),
+            title: "Zero host /dev/kvm or raw disk exposure".to_string(),
+            enforced: g1,
+        },
+        HardeningCheck {
+            code: "CH-02".to_string(),
+            title: "Sanitized environment (no AWS/GCP/SSH keys)".to_string(),
+            enforced: g1,
+        },
+        HardeningCheck {
+            code: "CH-03".to_string(),
+            title: "Loopback and abstract Unix socket isolation".to_string(),
+            enforced: g4,
+        },
+        HardeningCheck {
+            code: "CH-04".to_string(),
+            title: "AppArmor 4.0 fail-closed confinement".to_string(),
+            enforced: g2,
+        },
+        HardeningCheck {
+            code: "CH-05".to_string(),
+            title: "Cloud IMDS (169.254.169.254) SSRF block".to_string(),
+            enforced: g4,
+        },
+        HardeningCheck {
+            code: "CH-06".to_string(),
+            title: "Seccomp deny io_uring / bpf / userfaultfd".to_string(),
+            enforced: g3,
+        },
+        HardeningCheck {
+            code: "CH-07".to_string(),
+            title: "Cgroup v2 PIDs + memory hard ceiling".to_string(),
+            enforced: g5,
+        },
+        HardeningCheck {
+            code: "CH-08".to_string(),
+            title: "Immutable JSON audit log emission".to_string(),
+            enforced: true,
+        },
     ]
 }
 
 /// Compute 0-100 posture score from enabled gates.
 pub fn compute_posture_score(gates: &[GatePolicy]) -> u8 {
-    let total: u16 = gates.iter().filter(|g| g.enabled).map(|g| u16::from(g.weight)).sum();
+    let total: u16 = gates
+        .iter()
+        .filter(|g| g.enabled)
+        .map(|g| u16::from(g.weight))
+        .sum();
     total.min(100) as u8
 }
 
@@ -352,7 +403,11 @@ fn host_matches(pattern: &str, host: &str) -> bool {
 }
 
 /// Evaluate a candidate URL against an ordered L3-L7 egress rule list (deny wins, default-deny).
-pub fn evaluate_egress_url(url: &str, rules: &[EgressRule], gate4_enabled: bool) -> EgressEvalResult {
+pub fn evaluate_egress_url(
+    url: &str,
+    rules: &[EgressRule],
+    gate4_enabled: bool,
+) -> EgressEvalResult {
     let (host, port) = parse_url_host_port(url);
     if !gate4_enabled {
         return EgressEvalResult {
