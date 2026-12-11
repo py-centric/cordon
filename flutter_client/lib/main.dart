@@ -7,7 +7,10 @@ import 'src/models.dart';
 import 'src/panes/config_pane.dart';
 import 'src/panes/events_pane.dart';
 import 'src/panes/gates_pane.dart';
+import 'src/panes/jobs_pane.dart';
+import 'src/panes/microvm_pane.dart';
 import 'src/panes/profiles_pane.dart';
+import 'src/panes/sandboxes_pane.dart';
 import 'src/panes/simulator_pane.dart';
 import 'src/theme.dart';
 import 'src/widgets/dashboard_chrome.dart';
@@ -114,7 +117,13 @@ class _CordonDashboardScaffoldState extends State<CordonDashboardScaffold> {
   AsyncValue<HealthResponse> _health = const AsyncValue.loading();
 
   static const int _profilesTab = 0;
+  static const int _gatesTab = 1;
   static const int _simulatorTab = 2;
+  static const int _configTab = 3;
+  static const int _sandboxesTab = 4;
+  static const int _jobsTab = 5;
+  static const int _microvmTab = 6;
+  static const int _telemetryTab = 7;
 
   @override
   void initState() {
@@ -158,7 +167,7 @@ class _CordonDashboardScaffoldState extends State<CordonDashboardScaffold> {
           activeProfileSlug: _selectedProfileSlug,
           onProfileSelected: _selectProfileForSimulator,
         );
-      case 1:
+      case _gatesTab:
         return const GatesPane();
       case _simulatorTab:
         return SimulatorPane(
@@ -168,8 +177,14 @@ class _CordonDashboardScaffoldState extends State<CordonDashboardScaffold> {
               setState(() => _selectedProfileSlug = slug),
           onEvaluationSucceeded: () => setState(() => _telemetryEpoch++),
         );
-      case 3:
+      case _configTab:
         return ConfigPane(client: widget.client);
+      case _sandboxesTab:
+        return SandboxesPane(client: widget.client);
+      case _jobsTab:
+        return JobsPane(client: widget.client);
+      case _microvmTab:
+        return MicroVMPane(client: widget.client);
       default:
         return EventsPane(
           client: widget.client,
@@ -190,6 +205,9 @@ class _CordonDashboardScaffoldState extends State<CordonDashboardScaffold> {
         (Icons.layers, l10n.navGates),
         (Icons.network_check, l10n.navSimulator),
         (Icons.description, l10n.navConfig),
+        (Icons.storage, l10n.navSandboxes),
+        (Icons.work, l10n.navJobs),
+        (Icons.memory, l10n.navMicroVM),
         (Icons.receipt_long, l10n.navTelemetry),
       ];
 
