@@ -3,7 +3,7 @@ schema_version = "1.0.0"
 
 [project]
 name = "pycentric-cordon"
-version = "1.0.0"
+version = "2.0.0"
 layer = "layer0_foundations"
 description = "Zero-unsafe Rust Linux execution sandbox with Cordonfile engine and L3-L7 network inspection"
 
