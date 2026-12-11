@@ -12,9 +12,6 @@ ignore = [
     # lru advisories (RUSTSEC-2026-0002, RUSTSEC-2026-0253) surface via
     # cargo-audit only and are warning-level there; they do not match any crate
     # under cargo-deny's advisory criteria. Re-evaluate on ratatui upgrades.
-    # tokio: `AsyncFd::new` I/O-safety violation. Cordon never constructs
-    # `AsyncFd` (process spawn + axum server only). Remove on fixed tokio release.
-    "RUSTSEC-2026-0386",
     # chrono: unmaintained notice (no security vulnerability or unsoundness).
     # Track migration to jiff or time in a follow-up PR.
     "RUSTSEC-2026-0543",

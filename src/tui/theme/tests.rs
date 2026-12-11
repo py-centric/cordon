@@ -66,8 +66,21 @@ fn custom_palette_supports_every_semantic_key_and_colour_form() {
 
 #[test]
 fn resolve_prefers_explicit_theme_and_falls_back_to_dark() {
-    assert_eq!(TuiTheme::resolve(Some("nord")).name, "nord");
-    assert_eq!(TuiTheme::resolve(Some("dracula")).name, "dracula");
+    assert_eq!(
+        TuiTheme::from_builtin("nord").map(|t| t.name),
+        Some("nord".to_string())
+    );
+    assert_eq!(
+        TuiTheme::from_builtin("dracula").map(|t| t.name),
+        Some("dracula".to_string())
+    );
+    if no_color_requested() {
+        assert_eq!(TuiTheme::resolve(Some("nord")).name, "monochrome");
+        assert_eq!(TuiTheme::resolve(Some("dracula")).name, "monochrome");
+    } else {
+        assert_eq!(TuiTheme::resolve(Some("nord")).name, "nord");
+        assert_eq!(TuiTheme::resolve(Some("dracula")).name, "dracula");
+    }
     assert_ne!(TuiTheme::resolve(Some("not-a-theme")).name, "");
     assert_ne!(TuiTheme::resolve(None).name, "");
     for alias in [
