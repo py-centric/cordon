@@ -4,8 +4,27 @@ schema_version = "1.0.0"
 [project]
 name = "pycentric-cordon"
 version = "2.0.0"
-layer = "layer0_foundations"
+layer = "L0"
+engagement_tier = "internal"
+license_posture = "dual-licensed"
+license = "AGPL-3.0-only"
 description = "Zero-unsafe Rust Linux execution sandbox with Cordonfile engine and L3-L7 network inspection"
+
+[surfaces.ui]
+status = "active"
+target = "axum-web-dashboard+rust-gpui+zed+flutter"
+
+[surfaces.tui]
+status = "active"
+target = "rust-ratatui-crossterm"
+
+[surfaces.cli]
+status = "active"
+target = "rust-clap"
+
+[surfaces.mcp]
+status = "none"
+target = "none"
 
 [toolchain]
 rust = ">=1.89"

@@ -199,7 +199,7 @@ cordon tui --theme high-contrast
 # ansi:<index>, and default.
 ```
 
-Built-ins: `dark`, `light`, `high-contrast`, `monochrome`, `terminal`, `nord`, `solarized-dark`, `solarized-light`, `dracula`, `gruvbox-dark`, and `gruvbox-light`. `NO_COLOR` and `TERM=dumb` force monochrome output. Colour is never the only status signal: verdicts, focus markers and selection pointers remain textual.
+Built-ins: `dark`, `light`, `warm-paper`, `high-contrast`, `monochrome`, `terminal`, `nord`, `solarized-dark`, `solarized-light`, `dracula`, `gruvbox-dark`, and `gruvbox-light`. `NO_COLOR` and `TERM=dumb` force monochrome output. Colour is never the only status signal: verdicts, focus markers and selection pointers remain textual.
 
 - **Built-in First-Party Plugins (`cordon plugin list` / `cordon plugin info <name>`)**:
   - [`plugins/cordon-fish/plugin.toml`](plugins/cordon-fish/plugin.toml): Fish-shell inline ghost autosuggestions, live token syntax coloring (valid commands in bold green, unknown in bold red, flags in cyan, strings in yellow, groups in bold magenta, existing paths underlined in blue), and abbreviated `prompt_pwd` (`~/P/cordon`).
@@ -314,7 +314,7 @@ cordon completions bash --output ~/.local/share/bash-completion/completions/cord
 - [`src/apparmor.rs`](src/apparmor.rs): AppArmor 4.0 Mandatory Access Control generator (`abi <abi/4.0>`, `userns,`, `mount,`, capability/ptrace denials, BYOB `/tmp` noexec, credential & self-tampering blocks).
 - [`src/network.rs`](src/network.rs): `ip netns`, `veth`, `route_localnet=0`, TCP 80/443 `REDIRECT`, DNS DNAT to the host-local resolver `10.200.1.1:53` (optional `dnsmasq` query logging), UDP 443 QUIC `icmp-port-unreachable` fallback (RFC 9114), IPv6 bypass disable (`net.ipv6` disable + `ip6tables FORWARD -j DROP`), and fail-closed `FORWARD -j DROP`.
 - [`src/l7_policy.rs`](src/l7_policy.rs) & [`src/l7_proxy.rs`](src/l7_proxy.rs): Regex secret-egress scanner with SHA-256 secret fingerprinting (`secret_fingerprint`), DoH resolver blocker, mutating HTTP verb guard (`UNAUTHORIZED_MUTATING_METHOD`), domain allowlist evaluator, runtime policy file loader (`/run/cordon/policy.json`), and headless Gate 4 proxy (`cordon l7-proxy`). The native proxy forwards plain HTTP and enforces domain policy on CONNECT tunnels; transparent HTTPS payload inspection requires the mitmproxy TLS plane, and the proxy fails closed rather than claiming inspection when TLS is not terminated.
-- [`src/api.rs`](src/api.rs) & [`src/dashboard.rs`](src/dashboard.rs): Async `axum` + `tokio` HTTP Control Plane and WCAG 2.1 AA Tri-Theme (`Light` / `Dark` / `High-Contrast` 7:1) Web Dashboard with multi-locale i18n (`en`, `af`, `zu`), 5-gate tablist rail, and 1-click Fogg ($B=MAP$) attack presets.
+- [`src/api.rs`](src/api.rs) & [`src/dashboard.rs`](src/dashboard.rs): Async `axum` + `tokio` HTTP Control Plane and WCAG 2.1 AA four-theme console (`Light` / `Dark` / `Warm paper` / `High contrast`) with multi-locale i18n (`en`, `af`, `zu`), 5-gate tablist rail, and 1-click Fogg ($B=MAP$) attack presets.
 - [`src/tui.rs`](src/tui.rs): `ratatui` + `crossterm` terminal telemetry dashboard.
 - [`src/cli.rs`](src/cli.rs) & [`src/main.rs`](src/main.rs): `clap` (`derive`) + `clap_complete` CLI with `-f`/`--config`, `-v`/`--volume`, `--allow-bin`, `--allow-group`, `--mount-group`, `cordon groups`, `cordon plugin`, `cordon config`, `cordon l7-proxy`, rich `bash`/`zsh`/`fish` completions (`render_shell_completions`), and strict `stdout` JSON / `stderr` diagnostic stream separation.
 
@@ -359,7 +359,7 @@ If `AGPL-3.0-only` is blocked by your procurement or distribution policy (for ex
 
 ## 7.1 Native GPUI Sandbox Workbench (`gpui_client/`)
 
-The GPUI desktop client is the primary desktop operations console. It provides full sandbox CRUD, resource quota editing, MicroVM lifecycle and snapshots, launch-plan inspection, host Doctor reports, audit monitoring, the five-gate explainer, an L7 policy simulator, arbitrary Cordonfile preview, a structured Cordonfile builder with server-side validation and real template content, rendered AppArmor/network policy, global job inventory with per-job logs, filtered audit and log views, responsive resizable panes, persisted workbench customization, session-only connection reconfiguration, a shaped editor with IME, mouse selection, find/replace and syntax highlighting, light/dark/high-contrast themes, and `en`/`af`/`zu` localization. Flutter remains the mobile, tablet, and web companion. Linux x86_64 on X11 and Wayland is the qualified desktop target for this release.
+The GPUI desktop client is the primary desktop operations console. It provides full sandbox CRUD, resource quota editing, MicroVM lifecycle and snapshots, launch-plan inspection, host Doctor reports, audit monitoring, the five-gate explainer, an L7 policy simulator, arbitrary Cordonfile preview, a structured Cordonfile builder with server-side validation and real template content, rendered AppArmor/network policy, global job inventory with per-job logs, filtered audit and log views, responsive resizable panes, persisted workbench customization, session-only connection reconfiguration, a shaped editor with IME, mouse selection, find/replace and syntax highlighting, light, dark, warm paper and high-contrast themes, and `en`/`af`/`zu` localization. Flutter remains the mobile, tablet, and web companion. Linux x86_64 on X11 and Wayland is the qualified desktop target for this release.
 
 ```bash
 # Terminal 1
@@ -388,7 +388,7 @@ The client keeps one refresh in flight, backs off after consecutive failures, di
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/` | WCAG 2.1 AA Tri-Theme Interactive Web Dashboard (`en` / `af` / `zu`) |
+| `GET` | `/` | WCAG 2.1 AA four-theme interactive console (`en` / `af` / `zu`) |
 | `GET` | `/health`, `/api/v1/health` | Service status, version, `governing_adr`, and ring-buffer count |
 | `GET` | `/health/liveness`, `/health/readiness` | Kubernetes / systemd liveness and readiness probes |
 | `GET` | `/metrics` | Prometheus metrics (`cordon_profiles_total`, `cordon_audit_events_buffered`, `cordon_audit_events_blocked_total`) |
@@ -425,7 +425,7 @@ The client keeps one refresh in flight, backs off after consecutive failures, di
 ## 9. Governance, Design Tokens & Verification Contracts
 
 - **Constitutional Governance**: [`agents.md`](agents.md) defines the repository invariants (zero-trust fail-closed defaults, `unwrap_used`/`expect_used` denied, `<= 400`-line source modules, and zero-em-dash typography). [`design.md`](design.md) defines the multi-surface UI/UX specification (Web Dashboard, Ratatui TUI, and Flutter companion).
-- **W3C Design Tokens**: [`tokens/design-tokens.json`](tokens/design-tokens.json) is the single source of truth for PyCentric Midnight Slate / Royal Violet / Emerald / Crimson / Amber semantic tokens, bound into [`flutter_client/lib/src/theme/design_tokens.dart`](flutter_client/lib/src/theme/design_tokens.dart).
+- **W3C Design Tokens**: [`tokens/design-tokens.json`](tokens/design-tokens.json) is the single source of truth for the four Cordon theme palettes (Light, Dark, Warm paper, High Contrast) and their semantic tokens, bound into [`flutter_client/lib/src/theme/design_tokens.dart`](flutter_client/lib/src/theme/design_tokens.dart).
 - **API & Idempotency Contracts**: `GET /openapi.json` serves the live OpenAPI 3.1.0 contract. Mutating `POST` endpoints validate `Idempotency-Key` headers (rejecting empty, >128-char, or non-ASCII/control-character keys with RFC 7807 `400 Bad Request`).
 - **Quality & Coverage Gates**: CI enforces `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check`, and `scripts/verify-coverage.sh` (`>= 90%` lines and `>= 88%` regions).
 - **Git Hooks (`prek`)**: [`.pre-commit-config.yaml`](.pre-commit-config.yaml) configures `prek` with `pre-commit` checks (formatting, clippy, unit tests, typography, bundle lint, shell syntax, `<= 400`-line file cap) and `pre-push` checks (full test suite, dynamic debug/overflow analysis, `>= 90%` line & `>= 88%` region/branch coverage via [`scripts/verify-coverage.sh`](scripts/verify-coverage.sh), `cargo deny`, and `cargo audit`). Install with `prek install --install-hooks`.

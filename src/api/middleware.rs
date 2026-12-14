@@ -205,6 +205,12 @@ fn middleware_rejection(status: StatusCode, title: &str, detail: &str, req: &Req
 
 /// Adds baseline security headers to every control plane response.
 pub(super) async fn security_headers_middleware(req: Request, next: Next) -> Response {
+    let revalidatable_profile = req.method() == Method::GET
+        && req
+            .uri()
+            .path()
+            .strip_prefix("/api/v1/profiles/")
+            .is_some_and(|slug| !slug.is_empty() && !slug.contains('/'));
     let mut response = next.run(req).await;
     let headers = response.headers_mut();
     headers.insert(
@@ -216,7 +222,13 @@ pub(super) async fn security_headers_middleware(req: Request, next: Next) -> Res
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
     );
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let profile_no_cache = revalidatable_profile
+        && headers
+            .get(header::CACHE_CONTROL)
+            .is_some_and(|value| value.as_bytes() == b"no-cache");
+    if !profile_no_cache {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(DASHBOARD_CSP),

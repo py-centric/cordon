@@ -6,7 +6,9 @@ use serde_json::Value;
 use super::CordonApp;
 use super::Field;
 use super::components::{button, chip};
-use super::panels::{filter_row, message};
+use super::panels::{error_message, filter_row, message};
+use super::panels_helpers::{activity_label, event_severity_chips, event_verdict_chips};
+use super::state::{profile_label, verdict_label};
 
 pub(super) fn events(
     app: &mut CordonApp,
@@ -15,26 +17,8 @@ pub(super) fn events(
     cx: &mut Context<CordonApp>,
 ) -> AnyElement {
     let filter = filter_row(app, Field::EventSearch, colors, window, cx);
-    let severities = ["ALL", "INFO", "WARNING", "CRITICAL"];
-    let severity_chips = severities.into_iter().enumerate().map(|(index, severity)| {
-        let active = app.event_severity.as_deref() == (severity != "ALL").then_some(severity);
-        chip(("event-severity", index), severity, active, colors).on_click(cx.listener(
-            move |app, _, _, cx| {
-                app.event_severity = (severity != "ALL").then(|| severity.to_owned());
-                cx.notify();
-            },
-        ))
-    });
-    let verdicts = ["ALL", "ALLOW", "BLOCK", "AUDIT"];
-    let verdict_chips = verdicts.into_iter().enumerate().map(|(index, verdict)| {
-        let active = app.event_verdict.as_deref() == (verdict != "ALL").then_some(verdict);
-        chip(("event-verdict", index), verdict, active, colors).on_click(cx.listener(
-            move |app, _, _, cx| {
-                app.event_verdict = (verdict != "ALL").then(|| verdict.to_owned());
-                cx.notify();
-            },
-        ))
-    });
+    let severity_chips = event_severity_chips(app, colors, cx);
+    let verdict_chips = event_verdict_chips(app, colors, cx);
     let copy = button(
         "copy-events",
         app.t("events.copy"),
@@ -48,6 +32,12 @@ pub(super) fn events(
         cx.notify();
     }));
     let events = app.filtered_events();
+    let error_banner = app.operations.events.error.as_ref().map(|error| {
+        error_message(
+            &format!("Activity unavailable. {error} Use Refresh to retry."),
+            colors,
+        )
+    });
     let rows = events.iter().take(200).enumerate().map(|(index, event)| {
         let key = event
             .get("event_id")
@@ -75,10 +65,20 @@ pub(super) fn events(
                     .flex()
                     .justify_between()
                     .text_xs()
-                    .child(format!("{severity} / {verdict} / {profile}"))
+                    .child(format!(
+                        "{severity} / {} / {}",
+                        verdict_label(verdict),
+                        profile_label(profile)
+                    ))
                     .child(timestamp.to_owned()),
             )
-            .child(div().text_sm().child(subject.to_owned()))
+            .child(div().text_sm().child(activity_label(event)))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(colors.disabled)
+                    .child(subject.to_owned()),
+            )
             .child(
                 chip(
                     ("event-details", index),
@@ -97,7 +97,24 @@ pub(super) fn events(
             .into_any_element()
     });
     let body = if events.is_empty() {
-        message(app.t("empty.events"), colors)
+        if app.operations.events.error.is_some() {
+            message(
+                "No activity available. Correct the problem and try again.",
+                colors,
+            )
+        } else if !app.operations.events.loaded && app.refreshing {
+            message("Loading activity...", colors)
+        } else if app.events.is_empty() {
+            message(
+                "No recorded activity yet. Simulate a request or preview a plan to create one.",
+                colors,
+            )
+        } else {
+            message(
+                "No matching events. Reset the filters to see everything.",
+                colors,
+            )
+        }
     } else {
         div()
             .flex()
@@ -110,6 +127,12 @@ pub(super) fn events(
         .flex()
         .flex_col()
         .gap_2()
+        .child(div().text_lg().child("Activity"))
+        .child(message(
+            "Review recent service events. This snapshot is cleared when Cordon restarts.",
+            colors,
+        ))
+        .children(error_banner)
         .child(filter)
         .child(div().text_xs().child(match &app.operations.event_scope {
             super::operations::EventScope::Global => app.t("events.global").to_owned(),
@@ -159,6 +182,10 @@ pub(super) fn events(
         .child(div().flex().flex_wrap().gap_1().children(verdict_chips))
         .child(div().flex().justify_between().child(copy))
         .child(body)
+        .child(message(
+            "In-memory service buffer: up to 5000 events. This view fetches up to 100 newest events and is cleared when Cordon restarts.",
+            colors,
+        ))
         .into_any_element()
 }
 

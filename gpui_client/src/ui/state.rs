@@ -15,6 +15,14 @@ impl CordonApp {
         select_options_for(field, &self.profiles, &self.text(Field::VmBackend))
     }
 
+    /// Returns the explicitly selected simulator profile from loaded inventory.
+    pub(crate) fn selected_simulator_profile(&self) -> Option<&Profile> {
+        let selected = self.text(Field::SimProfile);
+        self.profiles
+            .iter()
+            .find(|profile| profile.name == selected)
+    }
+
     /// Translates a workbench key.
     pub(crate) fn t(&self, key: &'static str) -> &'static str {
         tr(self.locale, key)
@@ -233,6 +241,66 @@ impl CordonApp {
     }
 }
 
+pub(crate) fn profile_label(name: &str) -> &str {
+    match name {
+        "ai-agent" => "AI coding agent",
+        "untrusted-code" => "Untrusted code",
+        "package-build" => "Package build",
+        "network-audit" => "Network audit",
+        "gui-desktop" => "Desktop app",
+        "airgapped" => "Airgapped",
+        other => other,
+    }
+}
+
+pub(crate) fn filesystem_label(mode: Option<&str>) -> &'static str {
+    match mode {
+        Some("workspace_rw") => "Read and write",
+        Some("workspace_ro") => "Read only",
+        Some("strict_ro") => "Strictly read only",
+        _ => "Unavailable",
+    }
+}
+
+pub(crate) fn network_label(mode: Option<&str>) -> &'static str {
+    match mode {
+        Some("none") => "No network",
+        Some("inspected") => "Inspected",
+        Some("allowlist_only") => "Allowlist only",
+        Some("direct") => "Direct",
+        _ => "Unavailable",
+    }
+}
+
+pub(crate) fn verdict_label(verdict: &str) -> &'static str {
+    match verdict {
+        "ALLOW" => "Allowed",
+        "BLOCK" => "Blocked",
+        "AUDIT" => "Review",
+        _ => "Unavailable",
+    }
+}
+
+pub(crate) fn verdict_explanation(rule: &str) -> String {
+    match rule {
+        "NETWORK_MODE_NONE" => {
+            "This profile disables outbound network access completely.".to_owned()
+        }
+        "DOH_RESOLVER_BLOCK" => {
+            "DNS-over-HTTPS is blocked so the resolver cannot be bypassed.".to_owned()
+        }
+        "ALLOWLIST_MISS" => "The destination is not on this profile's domain allowlist.".to_owned(),
+        "DEFAULT_ALLOW" => "No blocking rule matched this destination and method.".to_owned(),
+        _ if rule.starts_with("DENY_DOMAIN:") => {
+            "The destination matches a denied domain in this profile.".to_owned()
+        }
+        _ if rule.starts_with("SECRET_") => {
+            "The request body looks like a credential leak and was blocked.".to_owned()
+        }
+        _ => "A policy rule matched this request.".to_owned(),
+    }
+}
+
 fn select_options_for(field: Field, profiles: &[Profile], backend: &str) -> Vec<String> {
     match field {
         Field::Profile => {
@@ -269,16 +337,10 @@ fn select_options_for(field: Field, profiles: &[Profile], backend: &str) -> Vec<
             .iter()
             .map(|format| (*format).to_owned())
             .collect(),
-        Field::SimProfile => {
-            if profiles.is_empty() {
-                vec!["ai-agent".to_owned(), "untrusted-code".to_owned()]
-            } else {
-                profiles
-                    .iter()
-                    .map(|profile| profile.name.clone())
-                    .collect()
-            }
-        }
+        Field::SimProfile => profiles
+            .iter()
+            .map(|profile| profile.name.clone())
+            .collect(),
         Field::SimMethod => ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]
             .iter()
             .map(|method| (*method).to_owned())
@@ -291,6 +353,7 @@ fn theme_label_for(theme: crate::theme::ThemePreset, locale: crate::i18n::Locale
     match theme {
         crate::theme::ThemePreset::Light => tr(locale, "theme.light"),
         crate::theme::ThemePreset::Dark => tr(locale, "theme.dark"),
+        crate::theme::ThemePreset::WarmPaper => tr(locale, "theme.warm_paper"),
         crate::theme::ThemePreset::HighContrast => tr(locale, "theme.high_contrast"),
     }
 }

@@ -5,7 +5,8 @@ use gpui::{AnyElement, Context, div, prelude::*};
 use crate::theme::Palette;
 
 use super::components::chip;
-use super::panels::message;
+use super::panels::{error_message, message};
+use super::state::{filesystem_label, network_label, profile_label};
 use super::{CordonApp, Field, PanelTab};
 
 pub(super) fn profiles(
@@ -13,9 +14,22 @@ pub(super) fn profiles(
     colors: &Palette,
     cx: &mut Context<CordonApp>,
 ) -> AnyElement {
-    if app.profiles.is_empty() {
-        return message(app.t("profiles.empty"), colors);
+    if let Some(error) = &app.operations.profiles.error {
+        return error_message(
+            &format!("Profiles unavailable. {error} Use Refresh to retry."),
+            colors,
+        );
     }
+    if !app.operations.profiles.loaded && app.refreshing {
+        return message("Loading profiles...", colors);
+    }
+    if app.profiles.is_empty() {
+        return message(
+            "No profiles available. Use Refresh to retry; no profile is selected by default.",
+            colors,
+        );
+    }
+    let selected = app.text(Field::SimProfile);
     let rows = app
         .profiles
         .iter()
@@ -23,27 +37,17 @@ pub(super) fn profiles(
         .enumerate()
         .map(|(index, profile)| {
             let slug = profile.name.clone();
-            let meta = app
-                .t("profiles.meta")
-                .replacen(
-                    "{}",
-                    profile.filesystem_mode.as_deref().unwrap_or("unknown"),
-                    1,
-                )
-                .replacen(
-                    "{}",
-                    profile.network_mode.as_deref().unwrap_or("unknown"),
-                    1,
-                )
-                .replacen(
-                    "{}",
-                    if profile.protect_git_dir.unwrap_or(false) {
-                        "yes"
-                    } else {
-                        "no"
-                    },
-                    1,
-                );
+            let active = selected == slug;
+            let meta = format!(
+                "Workspace: {} | Network: {} | .git read only: {}",
+                filesystem_label(profile.filesystem_mode.as_deref()),
+                network_label(profile.network_mode.as_deref()),
+                if profile.protect_git_dir.unwrap_or(false) {
+                    "yes"
+                } else {
+                    "no"
+                }
+            );
             div()
                 .flex()
                 .flex_col()
@@ -51,9 +55,19 @@ pub(super) fn profiles(
                 .p_2()
                 .rounded_md()
                 .border_1()
-                .border_color(colors.border)
-                .bg(colors.background)
-                .child(div().text_sm().child(slug.clone()))
+                .border_color(if active { colors.accent } else { colors.border })
+                .bg(if active {
+                    colors.selected
+                } else {
+                    colors.background
+                })
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .child(div().text_sm().child(profile_label(&slug).to_owned()))
+                        .child(div().text_xs().child(slug.clone())),
+                )
                 .child(
                     div()
                         .text_xs()
@@ -64,8 +78,12 @@ pub(super) fn profiles(
                 .child(
                     chip(
                         ("simulate-profile", index),
-                        app.t("profiles.simulate"),
-                        false,
+                        if active {
+                            "Selected for Simulator"
+                        } else {
+                            "Use in Simulator"
+                        },
+                        active,
                         colors,
                     )
                     .on_click(cx.listener(move |app, _, _, cx| {
@@ -76,11 +94,21 @@ pub(super) fn profiles(
                 )
                 .into_any_element()
         });
+    let selection = if selected.is_empty() {
+        "No Simulator profile selected. Choose a profile explicitly."
+    } else {
+        "The selected profile is used only when you choose Simulate request."
+    };
     div()
         .flex()
         .flex_col()
-        .gap_1()
-        .child(div().text_lg().child(app.t("profiles.title")))
+        .gap_2()
+        .child(div().text_lg().child("Workload profiles"))
+        .child(message(
+            "Compare filesystem and network permissions. Choose a profile to take back to the Simulator.",
+            colors,
+        ))
+        .child(message(selection, colors))
         .children(rows)
         .into_any_element()
 }

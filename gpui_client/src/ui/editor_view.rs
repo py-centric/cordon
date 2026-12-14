@@ -1,11 +1,13 @@
 //! Shaped, clipped editor surfaces with native input and exact mouse hit testing.
 
-use super::editor::{geometry::EditorGeometry, syntax::Language};
+use super::editor::{
+    geometry::{EditorGeometry, ShapedText},
+    syntax::Language,
+};
 use super::{CordonApp, Field, TextEditor};
 use gpui::{
-    AnyElement, Bounds, ContentMask, Context, CursorStyle, ElementInputHandler, MouseButton,
-    PaintQuad, Role, TextAlign, Window, canvas, div, point, prelude::*, px, rgb_to_hsla, size,
-    solid_background,
+    AnyElement, Bounds, ContentMask, Context, CursorStyle, ElementInputHandler, MouseButton, Role,
+    TextAlign, Window, canvas, div, fill, point, prelude::*, px, size, solid_background,
 };
 use std::rc::Rc;
 
@@ -110,6 +112,7 @@ fn surface(
         Field::SimBody if target == Target::Document => Language::Json,
         _ => Language::Plain,
     };
+    let text_color = colors.text;
     let palette = *colors;
     let view = cx.entity();
     let paint_view = view.clone();
@@ -129,19 +132,19 @@ fn surface(
             );
             let mut style = window.text_style();
             style.font_family = "monospace".into();
-            style.color = rgb_to_hsla(palette.text);
+            style.color = text_color.into();
             let runs = decorations::runs(&text, language, selection, marked, &style, &palette);
             let shaped = window
                 .text_system()
                 .shape_text(
-                    text.clone(),
+                    text.clone().into(),
                     px(14.),
                     &runs,
                     wrap.then_some(text_bounds.size.width),
                     None,
                 )
                 .ok()
-                .map(Rc::new)?;
+                .map(|lines| Rc::new(ShapedText::new(lines)))?;
             let geometry = view.update(cx, |app, _| {
                 let model = editor_mut(app, field, target)?;
                 let scroll = model
@@ -174,7 +177,7 @@ fn surface(
                     {
                         let number = (index + 1).to_string();
                         if let Ok(label) = window.text_system().shape_text(
-                            number.clone(),
+                            number.clone().into(),
                             px(14.),
                             &[style.to_run(number.len())],
                             None,
@@ -198,21 +201,17 @@ fn surface(
             if active {
                 window.handle_input(&focus, ElementInputHandler::new(bounds, paint_view), cx);
             }
-            window.with_content_mask(
-                Some(ContentMask {
-                    bounds,
-                    ..Default::default()
-                }),
-                |window| {
-                    for (label, position) in labels {
-                        let _ = label.paint(position, px(20.), TextAlign::Left, None, window, cx);
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                for (lines, position) in labels {
+                    for (index, line) in lines.iter().enumerate() {
+                        let origin = position + point(px(0.), px(20.) * index);
+                        let _ = line.paint(origin, px(20.), TextAlign::Left, None, window, cx);
                     }
-                },
-            );
+                }
+            });
             window.with_content_mask(
                 Some(ContentMask {
                     bounds: geometry.bounds,
-                    ..Default::default()
                 }),
                 |window| {
                     let _ = geometry.shaped.paint_background(
@@ -232,9 +231,7 @@ fn surface(
                         cx,
                     );
                     if active && let Some(caret) = geometry.caret(cursor) {
-                        window.paint_quad(
-                            PaintQuad::new(caret).background(solid_background(palette.text)),
-                        );
+                        window.paint_quad(fill(caret, solid_background(text_color)));
                     }
                 },
             );
@@ -318,17 +315,15 @@ fn surface(
                 }
             }),
         )
-        .on_scroll_wheel(
-            cx.listener(move |app, event: &gpui::ScrollWheelEvent, _, cx| {
-                if let Some(model) = editor_mut(app, field, target)
-                    && let Some(geometry) = model.geometry.as_mut()
-                {
-                    geometry.scroll_by(event.delta.pixel_delta(px(20.)));
-                    model.reveal_cursor = false;
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            }),
-        )
+        .on_scroll(cx.listener(move |app, event: &gpui::ScrollEvent, _, cx| {
+            if let Some(model) = editor_mut(app, field, target)
+                && let Some(geometry) = model.geometry.as_mut()
+            {
+                geometry.scroll_by(event.delta.pixel_delta(px(20.)));
+                model.reveal_cursor = false;
+                cx.stop_propagation();
+                cx.notify();
+            }
+        }))
         .into_any_element()
 }

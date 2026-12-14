@@ -48,6 +48,7 @@ impl CordonApp {
         self.network_text = None;
         self.snapshot_job = None;
         self.decision = None;
+        self.simulator = Default::default();
         self.do_new();
         self.tab = PanelTab::Connection;
         self.refresh_async(cx, true);

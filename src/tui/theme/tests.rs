@@ -5,6 +5,7 @@ fn every_documented_builtin_resolves() {
     for name in [
         "dark",
         "light",
+        "warm-paper",
         "high-contrast",
         "monochrome",
         "terminal",
@@ -175,4 +176,68 @@ fn colour_parser_handles_hex_ansi_indexes_names_and_invalid_values() {
     assert_eq!(parse_color("ansi:"), None);
     assert_eq!(parse_color("not-a-colour"), None);
     assert!(load_custom_theme(Path::new("/definitely/missing/theme.toml")).is_err());
+}
+
+#[test]
+fn canonical_palettes_match_console_tokens() {
+    type Rgb = (u8, u8, u8);
+    type ThemeCase = (&'static str, Rgb, Rgb, Rgb, Rgb, Rgb, Rgb, Rgb, Rgb);
+    let cases: [ThemeCase; 4] = [
+        (
+            "dark",
+            (0xF4, 0xF4, 0xFF),
+            (0xBE, 0xC4, 0xDA),
+            (0x37, 0x3B, 0x51),
+            (0xC3, 0xAE, 0xFF),
+            (0x33, 0x29, 0x54),
+            (0x75, 0xED, 0xC9),
+            (0xFF, 0xB3, 0xC4),
+            (0xFF, 0xDA, 0x85),
+        ),
+        (
+            "light",
+            (0x1C, 0x20, 0x37),
+            (0x59, 0x61, 0x7A),
+            (0xDF, 0xE2, 0xEE),
+            (0x5B, 0x36, 0xC9),
+            (0xEE, 0xE9, 0xFF),
+            (0x07, 0x69, 0x4F),
+            (0xA3, 0x26, 0x46),
+            (0x86, 0x50, 0x15),
+        ),
+        (
+            "warm-paper",
+            (0x34, 0x2A, 0x23),
+            (0x66, 0x57, 0x49),
+            (0xE4, 0xD7, 0xBF),
+            (0x82, 0x42, 0x24),
+            (0xF8, 0xE1, 0xCC),
+            (0x07, 0x69, 0x4F),
+            (0x8F, 0x23, 0x40),
+            (0x7A, 0x4A, 0x12),
+        ),
+        (
+            "high-contrast",
+            (0xFF, 0xFF, 0xFF),
+            (0xFF, 0xFF, 0xFF),
+            (0xFF, 0xFF, 0xFF),
+            (0xFF, 0xED, 0x64),
+            (0x22, 0x22, 0x22),
+            (0x7F, 0xFF, 0xCB),
+            (0xFF, 0xB8, 0xC1),
+            (0xFF, 0xED, 0x64),
+        ),
+    ];
+    for (name, fg, muted, border, focus, selection, allow, block, warning) in cases {
+        let theme = TuiTheme::from_builtin(name).unwrap_or_else(|| panic!("missing {name}"));
+        let rgb = |(r, g, b): Rgb| Color::Rgb(r, g, b);
+        assert_eq!(theme.foreground, rgb(fg), "{name} foreground");
+        assert_eq!(theme.muted, rgb(muted), "{name} muted");
+        assert_eq!(theme.border, rgb(border), "{name} border");
+        assert_eq!(theme.focus, rgb(focus), "{name} focus");
+        assert_eq!(theme.selection, rgb(selection), "{name} selection");
+        assert_eq!(theme.allow, rgb(allow), "{name} allow");
+        assert_eq!(theme.block, rgb(block), "{name} block");
+        assert_eq!(theme.warning, rgb(warning), "{name} warning");
+    }
 }

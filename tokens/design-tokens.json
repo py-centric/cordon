@@ -2,17 +2,204 @@
   "$schema": "https://design-tokens.org/schema.json",
   "color": {
     "brand": {
-      "seed": { "$value": "#2563EB", "$type": "color" }
+      "seed": {
+        "$value": "#2563EB",
+        "$type": "color"
+      }
     },
     "highContrast": {
-      "scaffold": { "$value": "#000000", "$type": "color" },
-      "primary": { "$value": "#FFFF00", "$type": "color" },
-      "onPrimary": { "$value": "#000000", "$type": "color" },
-      "surface": { "$value": "#000000", "$type": "color" },
-      "onSurface": { "$value": "#FFFFFF", "$type": "color" }
+      "scaffold": {
+        "$value": "#000000",
+        "$type": "color"
+      },
+      "primary": {
+        "$value": "#FFFF00",
+        "$type": "color"
+      },
+      "onPrimary": {
+        "$value": "#000000",
+        "$type": "color"
+      },
+      "surface": {
+        "$value": "#000000",
+        "$type": "color"
+      },
+      "onSurface": {
+        "$value": "#FFFFFF",
+        "$type": "color"
+      },
+      "selected": {
+        "$value": "#000000",
+        "$type": "color"
+      },
+      "muted": {
+        "$value": "#FFFF00",
+        "$type": "color"
+      },
+      "error": {
+        "$value": "#FF6666",
+        "$type": "color"
+      },
+      "success": {
+        "$value": "#66FF66",
+        "$type": "color"
+      },
+      "warning": {
+        "$value": "#FFFF66",
+        "$type": "color"
+      },
+      "outline": {
+        "$value": "#FFFF00",
+        "$type": "color"
+      },
+      "container": {
+        "$value": "#000000",
+        "$type": "color"
+      }
+    },
+    "light": {
+      "surface": {
+        "$value": "#F8FAFC",
+        "$type": "color"
+      },
+      "container": {
+        "$value": "#FFFFFF",
+        "$type": "color"
+      },
+      "selected": {
+        "$value": "#DBEAFE",
+        "$type": "color"
+      },
+      "onSurface": {
+        "$value": "#0F172A",
+        "$type": "color"
+      },
+      "muted": {
+        "$value": "#475569",
+        "$type": "color"
+      },
+      "primary": {
+        "$value": "#2563EB",
+        "$type": "color"
+      },
+      "onPrimary": {
+        "$value": "#FFFFFF",
+        "$type": "color"
+      },
+      "error": {
+        "$value": "#B91C1C",
+        "$type": "color"
+      },
+      "success": {
+        "$value": "#166534",
+        "$type": "color"
+      },
+      "warning": {
+        "$value": "#92400E",
+        "$type": "color"
+      },
+      "outline": {
+        "$value": "#D8D4E8",
+        "$type": "color"
+      }
+    },
+    "dark": {
+      "surface": {
+        "$value": "#0B0F19",
+        "$type": "color"
+      },
+      "container": {
+        "$value": "#111827",
+        "$type": "color"
+      },
+      "selected": {
+        "$value": "#1E1B4B",
+        "$type": "color"
+      },
+      "onSurface": {
+        "$value": "#F3F4F6",
+        "$type": "color"
+      },
+      "muted": {
+        "$value": "#A1A8B8",
+        "$type": "color"
+      },
+      "primary": {
+        "$value": "#60A5FA",
+        "$type": "color"
+      },
+      "onPrimary": {
+        "$value": "#FFFFFF",
+        "$type": "color"
+      },
+      "error": {
+        "$value": "#F87171",
+        "$type": "color"
+      },
+      "success": {
+        "$value": "#4ADE80",
+        "$type": "color"
+      },
+      "warning": {
+        "$value": "#FBBF24",
+        "$type": "color"
+      },
+      "outline": {
+        "$value": "#2D3748",
+        "$type": "color"
+      }
+    },
+    "warmPaper": {
+      "surface": {
+        "$value": "#F5EEE1",
+        "$type": "color"
+      },
+      "container": {
+        "$value": "#FFFAF0",
+        "$type": "color"
+      },
+      "selected": {
+        "$value": "#F8E1CC",
+        "$type": "color"
+      },
+      "onSurface": {
+        "$value": "#342A23",
+        "$type": "color"
+      },
+      "muted": {
+        "$value": "#665749",
+        "$type": "color"
+      },
+      "primary": {
+        "$value": "#824224",
+        "$type": "color"
+      },
+      "onPrimary": {
+        "$value": "#FFFFFF",
+        "$type": "color"
+      },
+      "error": {
+        "$value": "#8F2340",
+        "$type": "color"
+      },
+      "success": {
+        "$value": "#07694F",
+        "$type": "color"
+      },
+      "warning": {
+        "$value": "#7A4A12",
+        "$type": "color"
+      },
+      "outline": {
+        "$value": "#E4D7BF",
+        "$type": "color"
+      }
     }
   },
   "size": {
-    "touchTargetMin": { "$value": "48px", "$type": "dimension" }
+    "touchTargetMin": {
+      "$value": "48px",
+      "$type": "dimension"
+    }
   }
 }

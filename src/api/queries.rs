@@ -46,7 +46,8 @@ impl JobsQuery {
     }
 }
 
-fn matches_enum(value: Option<&str>, field: &impl serde::Serialize) -> bool {
+/// Matches an enum value case-insensitively against a serialized field.
+pub fn matches_enum(value: Option<&str>, field: &impl serde::Serialize) -> bool {
     value.is_none_or(|value| {
         serde_json::to_value(field)
             .ok()
@@ -55,7 +56,8 @@ fn matches_enum(value: Option<&str>, field: &impl serde::Serialize) -> bool {
     })
 }
 
-fn text_matches(q: Option<&str>, value: &impl serde::Serialize) -> bool {
+/// Checks if a query string matches any field in a serialized value (case-insensitive).
+pub fn text_matches(q: Option<&str>, value: &impl serde::Serialize) -> bool {
     q.is_none_or(|q| {
         serde_json::to_string(value)
             .unwrap_or_default()

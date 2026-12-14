@@ -91,7 +91,6 @@ pub(super) fn confirm_overlay(
         .justify_center()
         .bg(colors.overlay)
         .role(Role::AlertDialog)
-        .aria_modal(true)
         .aria_label(crate::i18n::tr(locale, "confirm.title"))
         .child(
             div()

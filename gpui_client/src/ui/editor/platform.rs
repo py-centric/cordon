@@ -1,10 +1,8 @@
 //! Native platform text input and IME bridge.
 
 use super::super::CordonApp;
-use gpui::{
-    Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window,
-    utf8_to_utf16_offset,
-};
+use super::input::utf8_to_utf16_offset;
+use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window};
 use std::ops::Range;
 
 impl EntityInputHandler for CordonApp {

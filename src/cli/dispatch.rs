@@ -126,6 +126,7 @@ fn execute_tui_command(
     workspace: Option<PathBuf>,
     theme: Option<&str>,
     snapshot: bool,
+    paint_background: bool,
     json: bool,
 ) -> Result<i32> {
     let is_main_thread = std::thread::current().name() == Some("main");
@@ -136,7 +137,12 @@ fn execute_tui_command(
         && std::io::stdout().is_terminal()
     {
         log_stderr_diagnostic("INFO", "tui.interactive", profile);
-        return Ok(run_interactive_tui(profile, workspace, theme)?);
+        return Ok(run_interactive_tui(
+            profile,
+            workspace,
+            theme,
+            paint_background,
+        )?);
     }
     let plane = CordonControlPlane::new();
     let rendered = render_tui_snapshot(&plane, 100, 16)?;
@@ -353,7 +359,15 @@ pub async fn execute_cli(cli: CordonCli) -> Result<i32> {
             workspace,
             theme,
             snapshot,
-        } => execute_tui_command(&profile, workspace, theme.as_deref(), snapshot, cli.json),
+            paint_background,
+        } => execute_tui_command(
+            &profile,
+            workspace,
+            theme.as_deref(),
+            snapshot,
+            paint_background,
+            cli.json,
+        ),
         Commands::Completions { shell, output } => {
             handle_completions(shell, output.as_deref(), cli.json)
         }

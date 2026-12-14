@@ -26,6 +26,7 @@ fn main() {
         eprintln!("cordon-gpui: {error}");
         std::process::exit(1);
     });
+
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {

@@ -27,6 +27,9 @@ use super::{
     TemplatesResponse,
 };
 
+mod helpers;
+use helpers::{handle_profile, is_loopback_bind_host};
+
 async fn handle_dashboard() -> Html<&'static str> {
     Html(render_dashboard_html())
 }
@@ -40,6 +43,17 @@ async fn handle_app_js() -> Response {
         render_dashboard_js(),
     )
         .into_response()
+}
+
+/// Keeps the local operator console and control plane out of search indexes.
+async fn handle_robots() -> impl IntoResponse {
+    (
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/plain; charset=utf-8"),
+        )],
+        "User-agent: *\nDisallow: /\n",
+    )
 }
 
 async fn handle_health(State(state): State<CordonControlPlane>) -> Json<HealthResponse> {
@@ -133,20 +147,6 @@ async fn handle_profiles(State(state): State<CordonControlPlane>) -> Json<Profil
     Json(ProfilesResponse {
         profiles: state.list_profiles(),
     })
-}
-
-async fn handle_profile(
-    State(state): State<CordonControlPlane>,
-    AxumPath(profile_slug): AxumPath<String>,
-    headers: HeaderMap,
-) -> Response {
-    let trace_id = extract_trace_id(&headers);
-    match state.get_profile(&profile_slug) {
-        Ok(profile) => attach_common_headers(Json(profile).into_response(), &headers, &trace_id),
-        Err(err) => problem_response(
-            &err.to_problem_details(&format!("/api/v1/profiles/{profile_slug}"), &trace_id),
-        ),
-    }
 }
 
 async fn handle_templates() -> Json<TemplatesResponse> {
@@ -250,6 +250,7 @@ pub fn build_router_with_options(
     Router::new()
         .route("/", get(handle_dashboard))
         .route("/app.js", get(handle_app_js))
+        .route("/robots.txt", get(handle_robots))
         .route("/health", get(handle_health))
         .route("/healthz", get(handle_health))
         .route("/health/liveness", get(handle_liveness))
@@ -356,15 +357,6 @@ pub fn build_router_with_options(
             host_guard_middleware,
         ))
         .layer(axum::middleware::from_fn(security_headers_middleware))
-}
-
-/// Returns `true` for loopback bind addresses accepted without a bearer token.
-fn is_loopback_bind_host(host: &str) -> bool {
-    let host = host.trim().trim_start_matches('[').trim_end_matches(']');
-    host.eq_ignore_ascii_case("localhost")
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Starts the async `axum` HTTP Control Plane on `host:port`.

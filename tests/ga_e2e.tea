@@ -1,0 +1,97 @@
+# Cordon Control Plane GA E2E Contract Suite (:8095)
+# Run: TEA_ALLOW_LOOPBACK=true tea run --parser local --no-cache tests/ga_e2e.tea
+
+# Test: Cordon GA Control Plane (:8095)
+Verifies health probes, OpenAPI 3.1.0, dashboard shell, 6 workload profiles, AppArmor/network policy endpoints, launch plan compilation, L7 egress policy evaluation, and RFC 7807 error handling.
+
+## Step 1: Health endpoint
+GET http://127.0.0.1:8095/health
+Expect: 200
+
+## Step 2: Liveness endpoint
+GET http://127.0.0.1:8095/health/liveness
+Expect: 200
+
+## Step 3: Readiness endpoint
+GET http://127.0.0.1:8095/health/readiness
+Expect: 200
+
+## Step 4: Dependency health endpoint
+GET http://127.0.0.1:8095/health/dependencies
+Expect: 200
+
+## Step 5: Prometheus metrics endpoint
+GET http://127.0.0.1:8095/metrics
+Expect: 200
+
+## Step 6: OpenAPI 3.1.0 specification
+GET http://127.0.0.1:8095/openapi.json
+Expect: 200
+
+## Step 7: Embedded Web Dashboard HTML
+GET http://127.0.0.1:8095/
+Expect: 200
+
+## Step 8: Embedded Web Dashboard JS
+GET http://127.0.0.1:8095/app.js
+Expect: 200
+
+## Step 9: Control plane metadata
+GET http://127.0.0.1:8095/api/v1/meta
+Expect: 200
+
+## Step 10: Host confinement doctor diagnostics
+GET http://127.0.0.1:8095/api/v1/doctor
+Expect: 200
+
+## Step 11: Universal workload profiles catalog
+GET http://127.0.0.1:8095/api/v1/profiles
+Expect: 200
+
+## Step 12: Single workload profile (ai-agent)
+GET http://127.0.0.1:8095/api/v1/profiles/ai-agent
+Expect: 200
+
+## Step 13: AppArmor 4.0 policy artifact
+GET http://127.0.0.1:8095/api/v1/apparmor/ai-agent
+Expect: 200
+
+## Step 14: Network namespace policy artifact
+GET http://127.0.0.1:8095/api/v1/network/ai-agent
+Expect: 200
+
+## Step 15: Templates catalog
+GET http://127.0.0.1:8095/api/v1/templates
+Expect: 200
+
+## Step 16: Compile sandbox launch plan
+POST http://127.0.0.1:8095/api/v1/compile
+Header: Content-Type: application/json
+---
+{"profile": "ai-agent", "workspace": ".", "command": ["/bin/true"]}
+---
+Expect: 200
+
+## Step 17: Evaluate L7 egress allow flow
+POST http://127.0.0.1:8095/api/v1/evaluate-l7
+Header: Content-Type: application/json
+---
+{"profile": "ai-agent", "url": "https://api.openai.com/v1/chat/completions", "method": "POST", "body": "{\"model\":\"gpt-4o\"}"}
+---
+Expect: 200
+
+## Step 18: Evaluate L7 egress DoH block flow
+POST http://127.0.0.1:8095/api/v1/evaluate-l7
+Header: Content-Type: application/json
+---
+{"profile": "ai-agent", "url": "https://1.1.1.1/dns-query", "method": "GET"}
+---
+Expect: 200
+
+## Step 19: Audit telemetry events stream
+GET http://127.0.0.1:8095/api/v1/events?limit=10
+Expect: 200
+
+## Step 20: Unknown profile returns RFC 7807 404
+GET http://127.0.0.1:8095/api/v1/profiles/does-not-exist
+Expect: 404

@@ -19,7 +19,7 @@ fn test_control_plane_and_tui_snapshot() {
     let plane = CordonControlPlane::new();
     let health = plane.health();
     assert_eq!(health.status, "ok");
-    assert_eq!(health.profiles_count, 6);
+    assert_eq!(health.profiles_count, 10);
     assert_eq!(health.governing_adr, "ADR-L0-SEC-02");
 
     let doctor = plane.doctor();

@@ -85,7 +85,7 @@ fn test_error_rfc7807_problem_details_and_canonical_paths() {
 fn test_hexagonal_ports_and_additional_profile_branches() {
     let catalog = BuiltinProfileCatalog;
     let all = catalog.list_profiles();
-    assert_eq!(all.len(), 6);
+    assert_eq!(all.len(), 10);
     assert!(catalog.get_profile("INVALID_UPPERCASE").is_err());
 
     let Ok(mut gui_profile) = catalog.get_profile("gui-desktop") else {

@@ -1,6 +1,6 @@
 # Cordon GPUI Sandbox Workbench
 
-Native desktop client for the Cordon control plane, built with `gpui-ce`.
+Native desktop client for the Cordon control plane, built with upstream Zed `gpui` and `gpui_platform` pinned to `a3ce8d5e88e35697b2ba1cf9cb3c6816089b8281` under Apache-2.0.
 
 ## Features
 
@@ -10,7 +10,8 @@ Native desktop client for the Cordon control plane, built with `gpui-ce`.
 - Shaped text editor with grapheme-aware cursor movement, native IME composition, mouse caret placement and drag selection, selection highlighting, copy/paste/cut, undo/redo, word and document motion, find/replace, syntax highlighting, line numbers, soft wrap, and bounded buffers.
 - Profile, backend, disk-mode, config-format, image, and snapshot pickers.
 - Five-gate explainer, L7 policy simulator with presets, and arbitrary Cordonfile launch-plan preview.
-- Light, dark, and high-contrast themes plus `en`, `af`, and `zu` locale switching.
+- Operator console parity for Simulator, Profiles, Launch plan, and Activity: explicit profile selection, plain-language verdicts, preview-only and in-memory disclosures, and explicit loading, empty, error, and unavailable states.
+- Light, dark, warm paper, and high-contrast themes plus `en`, `af`, and `zu` locale switching.
 - Accessibility roles and labels on buttons, tabs, fields, and sandbox rows.
 - One in-flight refresh with bounded exponential backoff; stale responses are discarded.
 - Keyboard navigation across sandbox and simulator fields, `Ctrl+Tab` field cycling, `Ctrl+PageUp`/`Ctrl+PageDown` monitor cycling, and `Enter`/`Escape` confirmation handling.

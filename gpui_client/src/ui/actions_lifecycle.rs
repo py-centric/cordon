@@ -73,14 +73,20 @@ impl CordonApp {
             self.error = Some(self.t("status.select_compile").to_owned());
             return;
         };
-        self.spawn_action(
+        self.operations.plan_error = None;
+        self.spawn_action_with_error(
             cx,
             move |api| api.compile_sandbox(&id),
             |app, _cx, plan| {
                 app.plan = Some(plan);
                 app.plan_is_preview = false;
+                app.operations.plan_error = None;
                 app.tab = PanelTab::Plan;
                 app.status = app.t("status.compiled").to_owned();
+            },
+            |app, error| {
+                app.operations.plan_error = Some(error.clone());
+                app.error = Some(error);
             },
         );
     }
