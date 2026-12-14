@@ -38,7 +38,7 @@ pub fn button(
         colors.container
     };
     let text = if accent {
-        colors.background
+        colors.on_accent()
     } else {
         colors.text
     };
@@ -58,7 +58,6 @@ pub fn button(
         .text_color(text)
         .role(Role::Button)
         .aria_label(label)
-        .aria_disabled(!enabled)
         .child(label);
     let element = if enabled {
         button
@@ -87,7 +86,7 @@ pub fn chip(
         colors.container
     };
     let text = if active {
-        colors.background
+        colors.on_accent()
     } else {
         colors.text
     };

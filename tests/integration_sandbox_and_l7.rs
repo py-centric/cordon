@@ -13,9 +13,9 @@ use cordon::profiles::{get_profile, list_profiles};
 use cordon::sandbox::{compile_launch_plan, prepare_live_execution_argv};
 
 #[test]
-fn test_six_universal_profiles_catalog() {
+fn test_universal_profiles_catalog() {
     let profiles = list_profiles();
-    assert_eq!(profiles.len(), 6);
+    assert_eq!(profiles.len(), 10);
 
     let ai = get_profile("ai-agent");
     assert!(ai.is_ok());
@@ -62,6 +62,47 @@ fn test_six_universal_profiles_catalog() {
         assert_eq!(p.kind, WorkloadKind::Airgapped);
         assert_eq!(p.filesystem_mode, FilesystemMode::StrictRo);
         assert_eq!(p.network_mode, NetworkMode::None);
+    }
+
+    // New language development profiles
+    let rust_dev = get_profile("rust-dev");
+    assert!(rust_dev.is_ok());
+    if let Ok(p) = rust_dev {
+        assert_eq!(p.kind, WorkloadKind::RustDev);
+        assert_eq!(p.filesystem_mode, FilesystemMode::WorkspaceRw);
+        assert_eq!(p.network_mode, NetworkMode::AllowlistOnly);
+        assert!(p.enable_build_scratch);
+        assert!(p.allowed_domains.iter().any(|d| d == "crates.io"));
+    }
+
+    let go_dev = get_profile("go-dev");
+    assert!(go_dev.is_ok());
+    if let Ok(p) = go_dev {
+        assert_eq!(p.kind, WorkloadKind::GoDev);
+        assert_eq!(p.filesystem_mode, FilesystemMode::WorkspaceRw);
+        assert_eq!(p.network_mode, NetworkMode::AllowlistOnly);
+        assert!(p.enable_build_scratch);
+        assert!(p.allowed_domains.iter().any(|d| d == "proxy.golang.org"));
+    }
+
+    let python_dev = get_profile("python-dev");
+    assert!(python_dev.is_ok());
+    if let Ok(p) = python_dev {
+        assert_eq!(p.kind, WorkloadKind::PythonDev);
+        assert_eq!(p.filesystem_mode, FilesystemMode::WorkspaceRw);
+        assert_eq!(p.network_mode, NetworkMode::AllowlistOnly);
+        assert!(p.enable_build_scratch);
+        assert!(p.allowed_domains.iter().any(|d| d == "pypi.org"));
+    }
+
+    let flutter_dev = get_profile("flutter-dev");
+    assert!(flutter_dev.is_ok());
+    if let Ok(p) = flutter_dev {
+        assert_eq!(p.kind, WorkloadKind::FlutterDev);
+        assert_eq!(p.filesystem_mode, FilesystemMode::WorkspaceRw);
+        assert_eq!(p.network_mode, NetworkMode::AllowlistOnly);
+        assert!(p.enable_build_scratch);
+        assert!(p.allowed_domains.iter().any(|d| d == "pub.dev"));
     }
 
     assert!(get_profile("nonexistent-profile").is_err());

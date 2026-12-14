@@ -351,12 +351,15 @@ pub enum Commands {
         /// Initial workspace directory.
         #[arg(short, long, value_hint = ValueHint::DirPath)]
         workspace: Option<PathBuf>,
-        /// Colour theme (`dark`, `light`, `high-contrast`, `monochrome`, `terminal`, `nord`, `solarized-dark`, `solarized-light`, `dracula`, `gruvbox-dark`, `gruvbox-light`).
+        /// Colour theme (`dark`, `light`, `warm-paper`, `high-contrast`, `monochrome`, `terminal`, `nord`, `solarized-dark`, `solarized-light`, `dracula`, `gruvbox-dark`, `gruvbox-light`).
         #[arg(long)]
         theme: Option<String>,
         /// Render a static non-interactive frame snapshot and exit immediately.
         #[arg(long)]
         snapshot: bool,
+        /// Paint the theme background behind the full frame instead of using the terminal background.
+        #[arg(long)]
+        paint_background: bool,
     },
 
     /// Generate shell completion scripts (`bash`, `zsh`, `fish`).

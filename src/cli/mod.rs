@@ -25,13 +25,17 @@ use crate::domain::{IsolationBackend, RawMicroVmSpec, VmDiskMode};
 use crate::plugins::PLUGIN_CANDIDATES;
 
 /// Built-in sandbox profile names advertised to shell completion engines (`bash`, `zsh`, `fish`).
-pub const PROFILE_CANDIDATES: [&str; 6] = [
+pub const PROFILE_CANDIDATES: [&str; 10] = [
     "ai-agent",
     "untrusted-code",
     "package-build",
     "network-audit",
     "gui-desktop",
     "airgapped",
+    "rust-dev",
+    "go-dev",
+    "python-dev",
+    "flutter-dev",
 ];
 
 /// Built-in reproducible config template slugs advertised to shell completion engines.

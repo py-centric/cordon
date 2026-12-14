@@ -15,20 +15,28 @@ pub(super) fn panel(
     window: &mut Window,
     cx: &mut Context<CordonApp>,
 ) -> impl IntoElement {
-    let tabs = PanelTab::ALL.into_iter().enumerate().map(|(index, tab)| {
-        let active = app.tab == tab;
-        chip(("tab", index), app.t(tab.key()), active, colors).on_click(cx.listener(
-            move |app, _, _, cx| {
-                app.tab = tab;
-                match tab {
-                    PanelTab::Doctor => app.load_doctor(cx),
-                    PanelTab::Events => app.load_events(cx),
-                    _ => {}
-                }
-                cx.notify();
-            },
-        ))
-    });
+    let tabs = PanelTab::OPERATOR_CONSOLE
+        .into_iter()
+        .chain(
+            PanelTab::ALL
+                .into_iter()
+                .filter(|tab| !PanelTab::OPERATOR_CONSOLE.contains(tab)),
+        )
+        .enumerate()
+        .map(|(index, tab)| {
+            let active = app.tab == tab;
+            chip(("tab", index), app.t(tab.key()), active, colors).on_click(cx.listener(
+                move |app, _, _, cx| {
+                    app.tab = tab;
+                    match tab {
+                        PanelTab::Doctor => app.load_doctor(cx),
+                        PanelTab::Events => app.load_events(cx),
+                        _ => {}
+                    }
+                    cx.notify();
+                },
+            ))
+        });
     div()
         .id("monitor-panel")
         .size_full()
@@ -70,22 +78,58 @@ fn content(
 }
 
 fn plan(app: &CordonApp, colors: &crate::theme::Palette) -> AnyElement {
+    if let Some(error) = &app.operations.plan_error {
+        return error_message(
+            &format!("Launch preview unavailable. {error} No command was run."),
+            colors,
+        );
+    }
     let Some(plan) = &app.plan else {
-        return message(app.t("empty.plan"), colors);
+        return message(
+            "No preview yet. Compile a sandbox or Cordonfile to inspect its launch plan. No command will run.",
+            colors,
+        );
     };
-    let profile = plan
-        .get("profile_name")
-        .and_then(Value::as_str)
-        .unwrap_or("-");
+    let Some(profile) = plan.get("profile_name").and_then(Value::as_str) else {
+        return error_message(
+            "Launch preview unavailable. Cordon returned a plan without a profile. No command was run.",
+            colors,
+        );
+    };
     let gates = plan
         .get("gates_applied")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let masked = plan
+        .get("masked_binaries")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     let vm = plan.get("microvm");
     let mut rows = vec![
-        row("Profile", profile, colors).into_any_element(),
-        row("Gates", gates.len().to_string(), colors).into_any_element(),
+        row("Profile", super::state::profile_label(profile), colors).into_any_element(),
+        row(
+            "Workspace",
+            plan.get("canonical_workspace")
+                .and_then(Value::as_str)
+                .unwrap_or("Unavailable"),
+            colors,
+        )
+        .into_any_element(),
+        row(
+            "File access",
+            super::state::filesystem_label(plan.get("filesystem_mode").and_then(Value::as_str)),
+            colors,
+        )
+        .into_any_element(),
+        row(
+            "Network",
+            super::state::network_label(plan.get("network_mode").and_then(Value::as_str)),
+            colors,
+        )
+        .into_any_element(),
+        row("Masked programs", masked.to_string(), colors).into_any_element(),
+        row("Isolation gates", gates.len().to_string(), colors).into_any_element(),
     ];
     if let Some(vm) = vm {
         for key in ["backend", "disk_mode", "vcpus", "memory_mib"] {
@@ -114,11 +158,22 @@ fn plan(app: &CordonApp, colors: &crate::theme::Palette) -> AnyElement {
             );
         }
     }
+    let source = if app.plan_is_preview {
+        "Unsaved Cordonfile input was compiled for inspection."
+    } else {
+        "The selected saved sandbox was compiled for inspection."
+    };
     div()
         .flex()
         .flex_col()
-        .gap_1()
+        .gap_2()
+        .child(div().text_lg().child("Launch preview"))
+        .child(message(source, colors))
         .children(rows)
+        .child(message(
+            "Preview only. No command was run and no host protection was verified. Review the plan before running it in your terminal.",
+            colors,
+        ))
         .into_any_element()
 }
 
@@ -319,6 +374,16 @@ pub(super) fn message(text: &str, colors: &crate::theme::Palette) -> AnyElement 
     div()
         .text_sm()
         .text_color(colors.disabled)
+        .child(text.to_owned())
+        .into_any_element()
+}
+
+pub(super) fn error_message(text: &str, colors: &crate::theme::Palette) -> AnyElement {
+    div()
+        .id("resource-error")
+        .role(gpui::Role::Alert)
+        .text_sm()
+        .text_color(colors.danger)
         .child(text.to_owned())
         .into_any_element()
 }

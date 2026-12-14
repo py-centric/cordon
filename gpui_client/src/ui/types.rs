@@ -221,20 +221,24 @@ pub enum PanelTab {
 }
 
 impl PanelTab {
-    /// All tabs.
+    /// The four screens shared with the web operator console.
+    pub const OPERATOR_CONSOLE: [Self; 4] =
+        [Self::Simulator, Self::Profiles, Self::Plan, Self::Events];
+
+    /// All tabs, with the operator console screens exposed first.
     pub const ALL: [Self; 18] = [
+        Self::Simulator,
+        Self::Profiles,
         Self::Plan,
+        Self::Events,
         Self::Status,
         Self::Logs,
         Self::Doctor,
-        Self::Events,
         Self::Snapshots,
         Self::Images,
         Self::Metrics,
         Self::Templates,
         Self::Gates,
-        Self::Simulator,
-        Self::Profiles,
         Self::Connection,
         Self::Jobs,
         Self::Policy,

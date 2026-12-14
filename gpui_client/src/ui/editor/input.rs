@@ -1,9 +1,28 @@
 //! Bounded normalization and UTF-16 platform composition operations.
 
 use super::{MAX_BUFFER_BYTES, TextEditor};
-use gpui::{utf8_to_utf16_offset, utf16_to_utf8_offset};
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
+
+/// Converts a UTF-8 byte offset to a UTF-16 code-unit offset.
+pub(super) fn utf8_to_utf16_offset(text: &str, utf8_offset: usize) -> usize {
+    text.char_indices()
+        .take_while(|(offset, _)| *offset < utf8_offset)
+        .map(|(_, character)| character.len_utf16())
+        .sum()
+}
+
+/// Converts a UTF-16 code-unit offset to a UTF-8 byte offset.
+pub(super) fn utf16_to_utf8_offset(text: &str, utf16_offset: usize) -> usize {
+    let mut consumed_utf16 = 0;
+    for (utf8_offset, character) in text.char_indices() {
+        if consumed_utf16 >= utf16_offset {
+            return utf8_offset;
+        }
+        consumed_utf16 += character.len_utf16();
+    }
+    text.len()
+}
 
 pub(super) fn bounded_input(value: &str, multiline: bool, available: usize) -> String {
     let mut result = String::with_capacity(value.len().min(available));

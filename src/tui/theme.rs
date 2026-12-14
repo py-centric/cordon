@@ -13,6 +13,8 @@ use ratatui::style::Color;
 pub struct TuiTheme {
     /// Human-readable profile name.
     pub name: String,
+    /// Frame background, applied only when the TUI is started with `--paint-background`.
+    pub background: Color,
     /// Default text colour.
     pub foreground: Color,
     /// Secondary text and hints.
@@ -47,6 +49,7 @@ impl TuiTheme {
         let theme = match normalized.as_str() {
             "dark" | "default" => Self::named("dark"),
             "light" => Self::named("light"),
+            "warm-paper" | "warm_paper" | "paper" => Self::named("warm-paper"),
             "high-contrast" | "high_contrast" | "contrast" => Self::named("high-contrast"),
             "monochrome" | "mono" | "none" | "no-color" | "no_color" => Self::named("monochrome"),
             "terminal" | "terminal-default" | "terminal_default" => Self::named("terminal"),
@@ -64,42 +67,54 @@ impl TuiTheme {
     /// Returns a built-in theme by canonical name, falling back to `dark`.
     #[must_use]
     pub fn named(name: &str) -> Self {
-        match name {
+        let theme = match name {
             "dark" => Self::palette(
                 name,
-                Color::Rgb(220, 223, 228),
-                Color::Rgb(140, 146, 156),
-                Color::Rgb(70, 76, 86),
-                Color::Rgb(97, 175, 239),
-                Color::Rgb(97, 175, 239),
-                Color::Rgb(152, 195, 121),
-                Color::Rgb(224, 108, 117),
-                Color::Rgb(229, 192, 123),
-                Color::Rgb(209, 154, 102),
+                Color::Rgb(0xF4, 0xF4, 0xFF),
+                Color::Rgb(0xBE, 0xC4, 0xDA),
+                Color::Rgb(0x37, 0x3B, 0x51),
+                Color::Rgb(0xC3, 0xAE, 0xFF),
+                Color::Rgb(0x33, 0x29, 0x54),
+                Color::Rgb(0x75, 0xED, 0xC9),
+                Color::Rgb(0xFF, 0xB3, 0xC4),
+                Color::Rgb(0xFF, 0xDA, 0x85),
+                Color::Rgb(0xD1, 0x9A, 0x66),
             ),
             "light" => Self::palette(
                 name,
-                Color::Rgb(32, 32, 32),
-                Color::Rgb(96, 96, 96),
-                Color::Rgb(180, 180, 180),
-                Color::Rgb(0, 92, 197),
-                Color::Rgb(0, 92, 197),
-                Color::Rgb(0, 120, 70),
-                Color::Rgb(180, 0, 0),
-                Color::Rgb(150, 90, 0),
-                Color::Rgb(170, 0, 0),
+                Color::Rgb(0x1C, 0x20, 0x37),
+                Color::Rgb(0x59, 0x61, 0x7A),
+                Color::Rgb(0xDF, 0xE2, 0xEE),
+                Color::Rgb(0x5B, 0x36, 0xC9),
+                Color::Rgb(0xEE, 0xE9, 0xFF),
+                Color::Rgb(0x07, 0x69, 0x4F),
+                Color::Rgb(0xA3, 0x26, 0x46),
+                Color::Rgb(0x86, 0x50, 0x15),
+                Color::Rgb(0xAA, 0x00, 0x00),
+            ),
+            "warm-paper" => Self::palette(
+                name,
+                Color::Rgb(0x34, 0x2A, 0x23),
+                Color::Rgb(0x66, 0x57, 0x49),
+                Color::Rgb(0xE4, 0xD7, 0xBF),
+                Color::Rgb(0x82, 0x42, 0x24),
+                Color::Rgb(0xF8, 0xE1, 0xCC),
+                Color::Rgb(0x07, 0x69, 0x4F),
+                Color::Rgb(0x8F, 0x23, 0x40),
+                Color::Rgb(0x7A, 0x4A, 0x12),
+                Color::Rgb(0xAA, 0x00, 0x00),
             ),
             "high-contrast" => Self::palette(
                 name,
-                Color::Rgb(255, 255, 255),
-                Color::Rgb(200, 200, 200),
-                Color::Rgb(255, 255, 255),
-                Color::Rgb(255, 255, 0),
-                Color::Rgb(0, 255, 255),
-                Color::Rgb(0, 255, 0),
-                Color::Rgb(255, 0, 0),
-                Color::Rgb(255, 255, 0),
-                Color::Rgb(255, 128, 0),
+                Color::Rgb(0xFF, 0xFF, 0xFF),
+                Color::Rgb(0xFF, 0xFF, 0xFF),
+                Color::Rgb(0xFF, 0xFF, 0xFF),
+                Color::Rgb(0xFF, 0xED, 0x64),
+                Color::Rgb(0x22, 0x22, 0x22),
+                Color::Rgb(0x7F, 0xFF, 0xCB),
+                Color::Rgb(0xFF, 0xB8, 0xC1),
+                Color::Rgb(0xFF, 0xED, 0x64),
+                Color::Rgb(0xFF, 0x80, 0x00),
             ),
             "monochrome" | "terminal" => Self::palette(
                 name,
@@ -197,7 +212,32 @@ impl TuiTheme {
                 Color::Rgb(229, 192, 123),
                 Color::Rgb(209, 154, 102),
             ),
+        };
+        theme.with_background(Self::background_for(name))
+    }
+
+    /// Frame background for a built-in theme.
+    fn background_for(name: &str) -> Color {
+        match name {
+            "dark" => Color::Rgb(0x11, 0x13, 0x1F),
+            "light" => Color::Rgb(0xF6, 0xF7, 0xFB),
+            "warm-paper" => Color::Rgb(0xF5, 0xEE, 0xE1),
+            "high-contrast" => Color::Rgb(0x00, 0x00, 0x00),
+            "nord" => Color::Rgb(0x2E, 0x34, 0x40),
+            "solarized-dark" => Color::Rgb(0x00, 0x2B, 0x36),
+            "solarized-light" => Color::Rgb(0xFD, 0xF6, 0xE3),
+            "dracula" => Color::Rgb(0x28, 0x2A, 0x36),
+            "gruvbox-dark" => Color::Rgb(0x28, 0x28, 0x28),
+            "gruvbox-light" => Color::Rgb(0xFB, 0xF1, 0xC7),
+            _ => Color::Reset,
         }
+    }
+
+    /// Sets the frame background used by `--paint-background`.
+    #[must_use]
+    pub fn with_background(mut self, background: Color) -> Self {
+        self.background = background;
+        self
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -215,6 +255,7 @@ impl TuiTheme {
     ) -> Self {
         Self {
             name: name.to_owned(),
+            background: Color::Reset,
             foreground,
             muted,
             border,
@@ -272,8 +313,8 @@ fn user_theme_path() -> Option<PathBuf> {
 
 /// Loads a custom semantic palette from a small TOML file.
 ///
-/// Supported keys are `name`, `foreground`, `muted`, `border`, `focus`, `selection`,
-/// `allow`, `block`, `warning` and `direct_risk`. Colours accept `#RRGGBB`, ANSI names
+/// Supported keys are `name`, `background`, `foreground`, `muted`, `border`, `focus`,
+/// `selection`, `allow`, `block`, `warning` and `direct_risk`. Colours accept `#RRGGBB`, ANSI names
 /// (`red`, `bright_blue`), `ansi:<index>` and `default`.
 pub fn load_custom_theme(path: &Path) -> Result<TuiTheme, String> {
     let content = std::fs::read_to_string(path)
@@ -298,6 +339,7 @@ pub fn load_custom_theme(path: &Path) -> Result<TuiTheme, String> {
         let color = parse_color(value)
             .ok_or_else(|| format!("line {}: invalid colour '{value}'", line_number + 1))?;
         match key {
+            "background" => theme.background = color,
             "foreground" => theme.foreground = color,
             "muted" => theme.muted = color,
             "border" => theme.border = color,

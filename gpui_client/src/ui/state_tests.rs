@@ -37,11 +37,21 @@ fn profile(name: &str) -> Profile {
 
 #[test]
 fn tabs_wrap_in_both_directions() {
-    assert_eq!(tab_after(PanelTab::Plan, 1), PanelTab::Status);
-    assert_eq!(tab_after(PanelTab::Plan, -1), PanelTab::Settings);
-    assert_eq!(tab_after(PanelTab::Profiles, 1), PanelTab::Connection);
+    assert_eq!(tab_after(PanelTab::Plan, 1), PanelTab::Events);
+    assert_eq!(tab_after(PanelTab::Plan, -1), PanelTab::Profiles);
+    assert_eq!(tab_after(PanelTab::Profiles, 1), PanelTab::Plan);
     assert_eq!(tab_after(PanelTab::Connection, 1), PanelTab::Jobs);
-    assert_eq!(tab_after(PanelTab::Settings, 1), PanelTab::Plan);
+    assert_eq!(tab_after(PanelTab::Settings, 1), PanelTab::Simulator);
+    assert_eq!(tab_after(PanelTab::Simulator, -1), PanelTab::Settings);
+    assert_eq!(
+        PanelTab::OPERATOR_CONSOLE,
+        [
+            PanelTab::Simulator,
+            PanelTab::Profiles,
+            PanelTab::Plan,
+            PanelTab::Events,
+        ]
+    );
 }
 
 #[test]
@@ -83,16 +93,37 @@ fn profile_and_backend_options_follow_inventory_and_capabilities() {
         vec!["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]
     );
     assert!(select_options_for(Field::Name, &[], "").is_empty());
+    assert!(select_options_for(Field::SimProfile, &[], "").is_empty());
+    assert_eq!(
+        select_options_for(Field::SimProfile, &[profile("custom")], ""),
+        vec!["custom"]
+    );
 }
 
 #[test]
 fn theme_labels_are_localized() {
     assert_eq!(theme_label_for(ThemePreset::Light, Locale::En), "Light");
     assert_eq!(
+        theme_label_for(ThemePreset::WarmPaper, Locale::En),
+        "Warm paper"
+    );
+    assert_eq!(
         theme_label_for(ThemePreset::HighContrast, Locale::En),
         "High Contrast (7:1)"
     );
     assert!(!theme_label_for(ThemePreset::Dark, Locale::Af).is_empty());
+}
+
+#[test]
+fn operator_console_uses_plain_language_labels() {
+    assert_eq!(verdict_label("ALLOW"), "Allowed");
+    assert_eq!(verdict_label("BLOCK"), "Blocked");
+    assert_eq!(verdict_label("AUDIT"), "Review");
+    assert_eq!(verdict_label("UNKNOWN"), "Unavailable");
+    assert_eq!(filesystem_label(Some("workspace_rw")), "Read and write");
+    assert_eq!(network_label(Some("none")), "No network");
+    assert!(verdict_explanation("ALLOWLIST_MISS").contains("allowlist"));
+    assert!(verdict_explanation("SECRET_OPENAI_KEY").contains("credential"));
 }
 
 #[test]

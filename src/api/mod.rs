@@ -55,6 +55,7 @@ pub use dto::{
 };
 pub use handlers::{build_router, build_router_with_options, serve_control_plane};
 pub use middleware::ControlPlaneOptions;
+pub use queries::JobsQuery;
 
 /// Maximum number of telemetry events retained in the in-memory ring buffer.
 pub const MAX_RING_BUFFER_EVENTS: usize = 5000;

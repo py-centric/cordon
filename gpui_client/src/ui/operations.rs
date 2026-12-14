@@ -9,8 +9,18 @@ pub(crate) enum EventScope {
     Sandbox(String),
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct ResourceState {
+    pub loaded: bool,
+    pub error: Option<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct Operations {
+    pub profiles: ResourceState,
+    pub events: ResourceState,
+    pub plan_error: Option<String>,
+    pub simulator_error: Option<String>,
     pub event_scope: EventScope,
     pub events_paused: bool,
     pub logs_paused: bool,

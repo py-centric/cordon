@@ -70,6 +70,8 @@ fn simulator_tab_order_stays_inside_the_simulator(cx: &mut TestAppContext) {
     let api = ApiClient::new("http://127.0.0.1:1", None).unwrap_or_else(|e| panic!("api: {e}"));
     let window = cx.add_window(|_window, cx| CordonApp::new(api, cx));
     let result = window.update(cx, |app, window, cx| {
+        assert_eq!(app.text(Field::SimProfile), "");
+        assert!(app.selected_simulator_profile().is_none());
         app.active_field = Field::SimProfile;
         app.handle_key(&key("tab", gpui::Modifiers::default()), window, cx);
         assert_eq!(app.active_field, Field::SimUrl);

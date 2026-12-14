@@ -161,8 +161,16 @@ impl CordonApp {
             Err(err) => errors.push(err),
         }
         match data.profiles {
-            Ok(value) => self.profiles = value,
-            Err(err) => errors.push(err),
+            Ok(value) => {
+                self.profiles = value;
+                self.operations.profiles.loaded = true;
+                self.operations.profiles.error = None;
+            }
+            Err(err) => {
+                self.operations.profiles.loaded = true;
+                self.operations.profiles.error = Some(err.clone());
+                errors.push(err);
+            }
         }
         match data.templates {
             Ok(value) => self.templates = value,
@@ -177,8 +185,16 @@ impl CordonApp {
             Err(err) => errors.push(err),
         }
         match data.events {
-            Some(Ok(value)) => self.events = value,
-            Some(Err(err)) => errors.push(err),
+            Some(Ok(value)) => {
+                self.events = value;
+                self.operations.events.loaded = true;
+                self.operations.events.error = None;
+            }
+            Some(Err(err)) => {
+                self.operations.events.loaded = true;
+                self.operations.events.error = Some(err.clone());
+                errors.push(err);
+            }
             None => {}
         }
         match data.jobs {
@@ -277,6 +293,23 @@ impl CordonApp {
         F: FnOnce(ApiClient) -> Result<T, String> + Send + 'static,
         G: FnOnce(&mut Self, &mut Context<Self>, T) + 'static,
     {
+        self.spawn_action_with_error(cx, action, on_ok, |app, error| {
+            app.error = Some(error);
+        });
+    }
+
+    pub(super) fn spawn_action_with_error<T, F, G, E>(
+        &mut self,
+        cx: &mut Context<Self>,
+        action: F,
+        on_ok: G,
+        on_error: E,
+    ) where
+        T: Send + 'static,
+        F: FnOnce(ApiClient) -> Result<T, String> + Send + 'static,
+        G: FnOnce(&mut Self, &mut Context<Self>, T) + 'static,
+        E: FnOnce(&mut Self, String) + 'static,
+    {
         if self.pending_actions > 0 {
             self.error = Some(self.t("status.operation_in_progress").to_owned());
             return;
@@ -299,7 +332,7 @@ impl CordonApp {
                 app.busy = app.pending_actions > 0;
                 match result {
                     Ok(value) => on_ok(app, cx, value),
-                    Err(err) => app.error = Some(err),
+                    Err(error) => on_error(app, error),
                 }
                 cx.notify();
             });

@@ -1,6 +1,7 @@
 //! GPUI desktop workbench for Cordon sandbox definitions, jobs, and MicroVMs.
 
 mod actions;
+mod actions_assets;
 mod actions_builder;
 mod actions_config;
 mod actions_lifecycle;
@@ -20,6 +21,7 @@ mod panels_builder;
 mod panels_catalog;
 mod panels_connection;
 mod panels_features;
+mod panels_helpers;
 mod panels_jobs;
 mod panels_metrics;
 mod panels_policy;
@@ -64,7 +66,7 @@ pub struct SimulatorForm {
 impl Default for SimulatorForm {
     fn default() -> Self {
         Self {
-            profile: TextEditor::new("ai-agent", false),
+            profile: TextEditor::new("", false),
             url: TextEditor::new("", false),
             method: TextEditor::new("GET", false),
             body: TextEditor::new("", true),

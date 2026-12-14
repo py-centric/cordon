@@ -8,6 +8,7 @@
 mod input;
 mod launch;
 mod runner;
+mod snapshot;
 mod theme;
 mod view;
 
@@ -18,7 +19,8 @@ use chrono::Utc;
 use uuid::Uuid;
 
 pub use input::handle_tui_key_event;
-pub use runner::{render_tui_snapshot, run_interactive_tui};
+pub use runner::run_interactive_tui;
+pub use snapshot::render_tui_snapshot;
 pub use theme::TuiTheme;
 pub use view::draw_interactive_tui;
 
@@ -138,6 +140,8 @@ pub struct TuiApp {
     pub net_mode: ReplNetMode,
     /// Semantic colour theme.
     pub theme: TuiTheme,
+    /// Whether the theme background is painted behind the frame.
+    pub paint_background: bool,
     /// Set after the first `n` press from Airgap; the next `n` enables Direct mode.
     pub confirm_direct_net: bool,
     /// Active workspace directory.
@@ -212,6 +216,7 @@ impl TuiApp {
             active_pane: TuiPane::Profiles,
             net_mode: ReplNetMode::Auto,
             theme: TuiTheme::resolve(None),
+            paint_background: false,
             confirm_direct_net: false,
             workspace: ws,
             input_mode: false,
@@ -229,11 +234,19 @@ impl TuiApp {
         self
     }
 
+    /// Enables or disables painting the theme background behind the frame.
+    #[must_use]
+    pub fn with_paint_background(mut self, enabled: bool) -> Self {
+        self.paint_background = enabled;
+        self
+    }
+
     /// Cycles through the built-in accessible palettes at runtime.
     pub fn cycle_theme(&mut self) {
         const ORDER: &[&str] = &[
             "dark",
             "light",
+            "warm-paper",
             "high-contrast",
             "monochrome",
             "nord",

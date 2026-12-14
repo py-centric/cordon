@@ -185,10 +185,12 @@ impl CordonApp {
             Field::Config | Field::ConfigFormat | Field::Workspace if self.plan_is_preview => {
                 self.plan = None;
                 self.plan_is_preview = false;
+                self.operations.plan_error = None;
             }
             Field::SimProfile | Field::SimUrl | Field::SimMethod | Field::SimBody => {
                 self.sim_revision = self.sim_revision.wrapping_add(1);
                 self.decision = None;
+                self.operations.simulator_error = None;
             }
             _ => {}
         }

@@ -312,6 +312,25 @@ pub fn draw_interactive_tui(frame: &mut Frame<'_>, app: &TuiApp) {
         );
         frame.render_widget(footer, outer[3]);
     }
+
+    if app.paint_background {
+        paint_unstyled_cells(frame, app.theme.background);
+    }
+}
+
+/// Fills cells that widgets left at the terminal default, preserving explicit backgrounds.
+fn paint_unstyled_cells(frame: &mut Frame<'_>, background: Color) {
+    let area = frame.area();
+    let buffer = frame.buffer_mut();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            if let Some(cell) = buffer.cell_mut((x, y))
+                && cell.bg == Color::Reset
+            {
+                cell.bg = background;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -344,5 +363,31 @@ mod tests {
         app.input_mode = true;
         app.command_input = "python3 -V".to_owned();
         assert!(terminal.draw(|f| draw_interactive_tui(f, &app)).is_ok());
+    }
+
+    #[test]
+    fn painted_background_only_applies_when_enabled() {
+        use ratatui::style::Color;
+
+        let theme = crate::tui::TuiTheme::named("warm-paper");
+        let expected = theme.background;
+        assert_eq!(expected, Color::Rgb(0xF5, 0xEE, 0xE1));
+
+        let mut app = TuiApp::new("ai-agent", Some(PathBuf::from("."))).with_theme(theme);
+        let mut terminal =
+            Terminal::new(TestBackend::new(80, 24)).unwrap_or_else(|e| panic!("terminal: {e}"));
+
+        assert!(terminal.draw(|f| draw_interactive_tui(f, &app)).is_ok());
+        let unpainted = terminal.backend().buffer().cell((0, 0)).map(|c| c.bg);
+        assert_ne!(
+            unpainted,
+            Some(expected),
+            "background must stay unpainted by default"
+        );
+
+        app.paint_background = true;
+        assert!(terminal.draw(|f| draw_interactive_tui(f, &app)).is_ok());
+        let painted = terminal.backend().buffer().cell((0, 0)).map(|c| c.bg);
+        assert_eq!(painted, Some(expected));
     }
 }

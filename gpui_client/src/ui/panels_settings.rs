@@ -18,6 +18,7 @@ pub(super) fn settings(
     let theme_chips = [
         (ThemePreset::Light, "theme.light"),
         (ThemePreset::Dark, "theme.dark"),
+        (ThemePreset::WarmPaper, "theme.warm_paper"),
         (ThemePreset::HighContrast, "theme.high_contrast"),
     ]
     .into_iter()
@@ -201,6 +202,7 @@ const fn theme_key(theme: ThemePreset) -> &'static str {
     match theme {
         ThemePreset::Light => "theme.light",
         ThemePreset::Dark => "theme.dark",
+        ThemePreset::WarmPaper => "theme.warm_paper",
         ThemePreset::HighContrast => "theme.high_contrast",
     }
 }

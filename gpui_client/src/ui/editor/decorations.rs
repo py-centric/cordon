@@ -1,7 +1,7 @@
 //! Syntax, selection and composition text runs for the shaped editor.
 
 use super::super::editor::syntax::{Language, Token, tokens};
-use gpui::{TextRun, TextStyle, UnderlineStyle, px, rgb_to_hsla};
+use gpui::{TextRun, TextStyle, UnderlineStyle, px};
 
 pub(super) fn runs(
     text: &str,
@@ -32,7 +32,7 @@ pub(super) fn runs(
             let mut style = normal.clone();
             if let Some((_, token)) = tokens.iter().find(|(r, _)| r.contains(&start)) {
                 // Palette text and accent both retain accessible foreground contrast.
-                style.color = rgb_to_hsla(match token {
+                style.color = gpui::Hsla::from(match token {
                     Token::Comment | Token::Number | Token::String => colors.text,
                     Token::Key | Token::Keyword => colors.accent,
                 });
@@ -41,8 +41,8 @@ pub(super) fn runs(
                 }
             }
             if selection.is_some_and(|(a, b)| start >= a && start < b) {
-                style.color = rgb_to_hsla(colors.background);
-                style.background_color = Some(rgb_to_hsla(colors.accent));
+                style.color = gpui::Hsla::from(colors.background);
+                style.background_color = Some(gpui::Hsla::from(colors.accent));
             }
             if marked.as_ref().is_some_and(|range| range.contains(&start)) {
                 style.underline = Some(UnderlineStyle {

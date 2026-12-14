@@ -2,10 +2,9 @@
 
 use gpui::{Context, Window};
 
-use crate::api::ImageInfo;
 use crate::form::SandboxForm;
 
-use super::{ConfirmAction, CordonApp, Field, PanelTab, SimulatorPreset};
+use super::{ConfirmAction, CordonApp, Field, PanelTab};
 
 impl CordonApp {
     /// Creates a snapshot using the form's snapshot name.
@@ -90,6 +89,7 @@ impl CordonApp {
         self.policy_text = None;
         self.network_text = None;
         self.operations.selected_job = None;
+        self.operations.plan_error = None;
         self.plan = None;
         self.job = None;
         self.logs.clear();
@@ -104,6 +104,7 @@ impl CordonApp {
         self.loaded = form;
         self.selected_id = None;
         self.operations.selected_job = None;
+        self.operations.plan_error = None;
         self.plan = None;
         self.job = None;
         self.logs.clear();
@@ -164,47 +165,6 @@ impl CordonApp {
     /// Cancels the pending confirmation.
     pub(crate) fn cancel_confirm(&mut self) {
         self.confirm = None;
-    }
-
-    /// Applies a selected backend or disk mode.
-    pub(crate) fn set_select(&mut self, field: Field, value: String) {
-        self.set_text(field, value);
-        if field == Field::VmBackend || field == Field::VmDisk {
-            let backend = self.text(Field::VmBackend);
-            let disk = self.text(Field::VmDisk);
-            if backend == "krun" && disk != "virtio-fs-live" {
-                self.set_text(Field::VmDisk, "virtio-fs-live");
-            } else if (backend == "firecracker" && disk == "virtio-fs-live")
-                || (backend == "qemu-microvm" && disk == "snapshot-restore")
-            {
-                self.set_text(Field::VmDisk, "ephemeral-tmpfs");
-            }
-        }
-    }
-
-    /// Applies an image path to the matching MicroVM field.
-    pub(crate) fn apply_image(&mut self, image: &ImageInfo) {
-        self.form.microvm_enabled = true;
-        if image.kind == "kernel" {
-            self.set_text(Field::VmKernel, image.path.clone());
-        } else {
-            self.set_text(Field::VmRootfs, image.path.clone());
-        }
-        self.tab = PanelTab::Images;
-    }
-
-    /// Configures the form to restore a named snapshot.
-    pub(crate) fn apply_snapshot(&mut self, name: &str) {
-        self.form.microvm_enabled = true;
-        self.set_text(Field::VmSnapshot, name.to_owned());
-        self.set_text(Field::VmDisk, "snapshot-restore");
-        self.set_text(Field::VmBackend, "firecracker");
-        self.tab = PanelTab::Snapshots;
-    }
-
-    /// Toggles the MicroVM block.
-    pub(crate) fn toggle_microvm(&mut self, enabled: bool) {
-        self.form.microvm_enabled = enabled;
     }
 
     /// Loads rendered AppArmor and network policy for the selected profile.
@@ -282,7 +242,7 @@ impl CordonApp {
     pub(crate) fn load_events(&mut self, cx: &mut Context<Self>) {
         let scope = self.operations.event_scope.clone();
         let requested_scope = scope.clone();
-        self.spawn_action(
+        self.spawn_action_with_error(
             cx,
             move |api| match &scope {
                 super::operations::EventScope::Sandbox(id) => api.sandbox_events(id),
@@ -293,40 +253,58 @@ impl CordonApp {
                     return;
                 }
                 app.events = events;
+                app.operations.events.loaded = true;
+                app.operations.events.error = None;
                 app.tab = PanelTab::Events;
                 app.status = app.t("status.events").to_owned();
+            },
+            |app, error| {
+                app.operations.events.loaded = true;
+                app.operations.events.error = Some(error.clone());
+                app.error = Some(error);
             },
         );
     }
 
-    /// Applies an L7 simulator preset.
-    pub(crate) fn apply_preset(&mut self, preset: SimulatorPreset) {
-        let (url, method, body) = preset.values();
-        self.set_text(Field::SimUrl, url);
-        self.set_text(Field::SimMethod, method);
-        self.set_text(Field::SimBody, body);
-    }
-
     /// Evaluates the current L7 simulator form.
     pub(crate) fn evaluate_l7(&mut self, cx: &mut Context<Self>) {
+        self.decision = None;
+        self.operations.simulator_error = None;
         let profile = self.text(Field::SimProfile).trim().to_owned();
         let url = self.text(Field::SimUrl).trim().to_owned();
         let method = self.text(Field::SimMethod).trim().to_owned();
         let body = self.text(Field::SimBody);
-        if profile.is_empty() {
-            self.error = Some(self.t("status.profile_required").to_owned());
-            return;
-        }
         if url.is_empty() {
-            self.error = Some(self.t("status.url_required").to_owned());
+            let error = self.t("status.url_required").to_owned();
+            self.operations.simulator_error = Some(error.clone());
+            self.error = Some(error);
             return;
         }
         if !url.starts_with("http://") && !url.starts_with("https://") {
-            self.error = Some(self.t("config.invalid_url").to_owned());
+            let error = self.t("config.invalid_url").to_owned();
+            self.operations.simulator_error = Some(error.clone());
+            self.error = Some(error);
+            return;
+        }
+        if profile.is_empty() {
+            let error = self.t("status.profile_required").to_owned();
+            self.operations.simulator_error = Some(error.clone());
+            self.error = Some(error);
+            return;
+        }
+        if self.selected_simulator_profile().is_none() {
+            let error = if let Some(unavailable) = &self.operations.profiles.error {
+                format!("Profiles unavailable. {unavailable}")
+            } else {
+                "Choose an available profile before evaluating. No profile is selected by default."
+                    .to_owned()
+            };
+            self.operations.simulator_error = Some(error.clone());
+            self.error = Some(error);
             return;
         }
         let revision = self.sim_revision;
-        self.spawn_action(
+        self.spawn_action_with_error(
             cx,
             move |api| api.evaluate_l7(&profile, &url, &method, &body),
             move |app, _cx, decision| {
@@ -334,8 +312,13 @@ impl CordonApp {
                     return;
                 }
                 app.decision = Some(decision);
+                app.operations.simulator_error = None;
                 app.tab = PanelTab::Simulator;
                 app.status = app.t("status.evaluated").to_owned();
+            },
+            |app, error| {
+                app.operations.simulator_error = Some(error.clone());
+                app.error = Some(error);
             },
         );
     }
@@ -349,7 +332,9 @@ impl CordonApp {
         self.sync_form();
         let content = self.text(Field::Config);
         if content.trim().is_empty() {
-            self.error = Some(self.t("config.empty").to_owned());
+            let error = self.t("config.empty").to_owned();
+            self.operations.plan_error = Some(error.clone());
+            self.error = Some(error);
             return;
         }
         let format = self.text(Field::ConfigFormat);
@@ -358,6 +343,7 @@ impl CordonApp {
             match crate::form::parse_command_line(&self.text(Field::Command)) {
                 Ok(command) => command,
                 Err(error) => {
+                    self.operations.plan_error = Some(error.clone());
                     self.error = Some(error);
                     return;
                 }
@@ -365,14 +351,20 @@ impl CordonApp {
         } else {
             Vec::new()
         };
-        self.spawn_action(
+        self.operations.plan_error = None;
+        self.spawn_action_with_error(
             cx,
             move |api| api.compile_config(&content, &format, &workspace, &command),
             |app, _cx, plan| {
                 app.plan = Some(plan);
                 app.plan_is_preview = true;
+                app.operations.plan_error = None;
                 app.tab = PanelTab::Plan;
                 app.status = app.t("status.compiled").to_owned();
+            },
+            |app, error| {
+                app.operations.plan_error = Some(error.clone());
+                app.error = Some(error);
             },
         );
     }

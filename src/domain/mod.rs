@@ -116,6 +116,14 @@ pub enum WorkloadKind {
     GuiDesktop,
     /// Strictly offline airgapped execution with loopback-only networking.
     Airgapped,
+    /// Rust development with cargo, rust-analyzer, clippy, rustfmt, and crates.io registry access.
+    RustDev,
+    /// Go development with go toolchain, gopls, module proxy, and registry access.
+    GoDev,
+    /// Python development with pip, uv, ruff, mypy, pytest, and PyPI registry access.
+    PythonDev,
+    /// Dart/Flutter development with dart, flutter, pub.dev, and Flutter toolchain access.
+    FlutterDev,
 }
 
 /// Outbound network isolation and telemetry mode.
