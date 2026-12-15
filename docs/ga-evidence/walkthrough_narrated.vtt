@@ -1,0 +1,48 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.248
+<v SPEAKER>Welcome to PyCentric Cordon, our</v>
+<v SPEAKER>Layer Zero Enterprise Security</v>
+
+2
+00:00:03.248 --> 00:00:06.496
+<v SPEAKER>Sandbox and Policy Control Plane.</v>
+
+3
+00:00:06.916 --> 00:00:11.759
+<v SPEAKER>Running in Rust on port 8095, Cordon</v>
+<v SPEAKER>enforces five-gate kernel confinement</v>
+
+4
+00:00:11.759 --> 00:00:16.602
+<v SPEAKER>across network namespaces, AppArmor</v>
+<v SPEAKER>4.0, Bubblewrap, Layer 7 MITM</v>
+
+5
+00:00:16.602 --> 00:00:21.445
+<v SPEAKER>inspection, and PCAP telemetry.</v>
+
+6
+00:00:21.865 --> 00:00:25.761
+<v SPEAKER>Operators inspect live host</v>
+<v SPEAKER>diagnostics, select from six</v>
+
+7
+00:00:25.761 --> 00:00:29.657
+<v SPEAKER>universal workload profiles, simulate</v>
+<v SPEAKER>Layer 7 egress rules and secret</v>
+
+8
+00:00:29.657 --> 00:00:33.553
+<v SPEAKER>exfiltration blocks, inspect AppArmor</v>
+<v SPEAKER>and network policies, and switch</v>
+
+9
+00:00:33.553 --> 00:00:37.449
+<v SPEAKER>seamlessly between Obsidian Dark,</v>
+<v SPEAKER>Daylight Ivory, and WCAG AAA High</v>
+
+10
+00:00:37.449 --> 00:00:41.345
+<v SPEAKER>Contrast themes.</v>

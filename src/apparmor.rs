@@ -141,6 +141,14 @@ fn try_render_apparmor_profile_variant(
         "  /tmp/** rwkl,".to_owned(),
         "  /var/tmp/** rwkl,".to_owned(),
         "  /dev/shm/** rwkl,".to_owned(),
+    ];
+    if profile.allow_gui_wayland {
+        lines.push("  /run/user/*/wayland-* rw,".to_owned());
+    }
+    if profile.allow_gpu_dri && !microvm {
+        lines.push("  /dev/dri/** rw,".to_owned());
+    }
+    lines.extend([
         String::new(),
         "  # 2. Bubblewrap namespace creation requirements (AppArmor 4.0, FR-3.4 & EC-06)"
             .to_owned(),
@@ -187,7 +195,7 @@ fn try_render_apparmor_profile_variant(
         "  deny /run/user/** x,".to_owned(),
         String::new(),
         "  # 6. Blacklisted high-risk executables (FR-3.1)".to_owned(),
-    ];
+    ]);
 
     for binary in &profile.denied_binaries {
         lines.push(format!("  deny {binary} x,"));
@@ -262,121 +270,5 @@ impl AppArmorCompilerPort for AppArmorProfileCompiler {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::profiles::get_profile;
-
-    #[test]
-    fn clean_entries_and_home_glob_are_accepted() {
-        for entry in [
-            "@{HOME}/.ssh/**",
-            "/usr/bin/nc",
-            "/usr/bin/nc*",
-            "/opt/[ab]/tool",
-            "/usr/local/bin/agent-shell",
-        ] {
-            assert!(
-                validate_apparmor_entry(entry).is_ok(),
-                "expected '{entry}' to validate"
-            );
-        }
-    }
-
-    #[test]
-    fn hostile_entries_are_rejected() {
-        for hostile in [
-            "deny } x,",
-            "foo\" bar",
-            "foo,bar",
-            "foo\nbar",
-            "foo\rbar",
-            "foo bar",
-            "/tmp/x} y",
-            "@{EVIL}/x",
-        ] {
-            assert!(
-                matches!(
-                    validate_apparmor_entry(hostile),
-                    Err(CordonError::InvalidInput(_))
-                ),
-                "expected rejection for '{hostile}'"
-            );
-        }
-    }
-
-    #[test]
-    fn try_render_rejects_hostile_profile_entries() {
-        let Ok(mut profile) = get_profile("ai-agent") else {
-            panic!("ai-agent profile missing");
-        };
-        let baseline =
-            try_render_apparmor_profile(&profile, "/usr/local/bin/agent-shell").unwrap_or_default();
-        assert!(baseline.contains("deny /run/dbus/** rwlkmx,"));
-        assert!(baseline.contains("deny /run/docker.sock rwlkmx,"));
-
-        profile
-            .denied_binaries
-            .push("evil } x,\ndeny /pwn rw".to_owned());
-        assert!(matches!(
-            try_render_apparmor_profile(&profile, "/usr/local/bin/agent-shell"),
-            Err(CordonError::InvalidInput(_))
-        ));
-
-        let Ok(mut protected_profile) = get_profile("ai-agent") else {
-            panic!("ai-agent profile missing");
-        };
-        protected_profile
-            .protected_paths
-            .push("@{HOME}/.ssh/** rwlkmx,\n  / pwn".to_owned());
-        assert!(matches!(
-            try_render_apparmor_profile(&protected_profile, "/usr/local/bin/agent-shell"),
-            Err(CordonError::InvalidInput(_))
-        ));
-
-        let Ok(clean) = get_profile("ai-agent") else {
-            panic!("ai-agent profile missing");
-        };
-        assert!(matches!(
-            try_render_apparmor_profile(&clean, "/usr/bin/evil\" wkl,\n  / pwn"),
-            Err(CordonError::InvalidInput(_))
-        ));
-    }
-
-    #[test]
-    fn infallible_render_fails_closed_without_injecting_dsl() {
-        let Ok(mut profile) = get_profile("ai-agent") else {
-            panic!("ai-agent profile missing");
-        };
-        let hostile = "evil } x,".to_owned();
-        profile.denied_binaries.push(hostile.clone());
-        let rendered = render_apparmor_profile(&profile, "/usr/local/bin/agent-shell");
-        assert!(!rendered.contains(&hostile), "hostile DSL must not leak");
-        assert!(rendered.contains("deny /** rwlkmx,"));
-        assert!(rendered.contains("profile cordon_invalid"));
-    }
-
-    #[test]
-    fn microvm_variant_grants_kvm_only_to_the_microvm_profile() {
-        let Ok(profile) = crate::profiles::get_profile("untrusted-code") else {
-            panic!("profile missing");
-        };
-        let Ok(base) = try_render_apparmor_profile(&profile, "/usr/bin/bwrap") else {
-            panic!("base render failed");
-        };
-        let Ok(vm) = try_render_apparmor_microvm_profile(&profile, "/usr/bin/bwrap") else {
-            panic!("microvm render failed");
-        };
-        assert!(base.contains("profile cordon_untrusted_code /usr/bin/bwrap"));
-        assert!(base.contains("  deny /dev/kvm rw,"));
-        assert!(!base.contains("  /dev/kvm rw,"));
-        assert!(vm.contains("profile cordon_untrusted_code_microvm /usr/bin/bwrap"));
-        assert!(vm.contains("  /dev/kvm rw,"));
-        assert!(vm.contains("  /dev/net/tun rw,"));
-        assert!(!vm.contains("deny /dev/kvm"));
-        assert!(
-            vm.contains("  deny capability net_admin,"),
-            "persistent user taps need no CAP_NET_ADMIN"
-        );
-        assert!(vm.contains("  deny capability sys_admin,"));
-    }
-}
+#[path = "apparmor_tests.rs"]
+mod tests;

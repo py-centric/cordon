@@ -1,9 +1,19 @@
 # Rust / Cargo build artifacts
 /target/
+gpui_client/target/
 **/*.rs.bk
 
 # Compiled local binaries
 /bin/
+
+# Secrets & environment files
+.env
+.env.*
+config/secrets.env
+*.pem
+*.key
+*.p12
+*.keystore
 
 # Python bytecode & tool caches
 __pycache__/
@@ -25,6 +35,16 @@ flutter_client/build/
 flutter_client/.flutter-plugins
 flutter_client/.flutter-plugins-dependencies
 
+# AI agent local scratch & specs
+agent.md
+.agent/
+.agents/*
+!.agents/skills/
+.claude/
+.cursor/
+.specify/
+.speckit/
+
 # Ephemeral Cordon build scratch & captures
 .cordon-build-tmp/
 .opencode/
@@ -38,4 +58,15 @@ tea.db-wal
 
 # OS & Editor files
 .DS_Store
+Thumbs.db
+desktop.ini
 *.swp
+# Packaging build artifacts (PyCentric pc package)
+dist/*.AppImage
+dist/*.flatpak
+dist/AppDir/
+dist/flatpak-build/
+dist/flatpak-repo/
+dist/bin/
+dist/android/
+tea.db

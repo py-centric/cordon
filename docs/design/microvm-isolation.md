@@ -1,7 +1,7 @@
 # MicroVM Isolation Plane (Gate 3.5): Design
 
-> Status: in progress. The compile-time plane (domain model, config, plan compiler, CLI/API,
-> doctor) lands first; the guest agent, live launch, and snapshots (sections 7-9) follow.
+> Status: live Gate 3.5 supervisor and guest PID 1 implemented. Snapshots remain the
+> Firecracker follow-up described in section 9.
 
 **Licence:** AGPL-3.0-only (open core). Firecracker (Apache-2.0), QEMU (GPL-2.0), virtiofsd (Apache-2.0/BSD) and libkrun (Apache-2.0) are only ever **invoked as external binaries**. Nothing is linked or vendored.
 
@@ -146,12 +146,13 @@ All new errors return stable, path-free `detail` strings, consistent with `stabl
 
 ## 7. Guest agent: `cordon-guest-init`
 
-This is a new workspace crate (`crates/cordon-guest-init`): Rust, static musl binary, `#![forbid(unsafe_code)]`, no network listeners. It runs as PID 1 and does the following:
+This is a dedicated binary target (`cordon-guest-init`): Rust, `#![forbid(unsafe_code)]`, no network listeners, packaged at `/usr/lib/cordon/cordon-guest-init`. It runs as PID 1 and does the following:
 
-1. Mounts `proc`, `sys`, `dev`, and a tmpfs on `/run` and `/tmp`.
+1. Mounts `proc`, `sys`, `devtmpfs` (reusing the kernel's mount when present), and tmpfs on `/run` and `/tmp`.
 2. Sets up the root:
-   - `virtio-fs-live`: the virtiofs root is the bwrap view, so the host's masks, `.git` RO binds and CA overlays are already in place.
-   - Block modes: an overlayfs with the erofs/ext4 base as lower and a tmpfs (`ephemeral-tmpfs`) or the reflinked disk (`btrfs-cow-overlay`) as upper. The workspace image is mounted read-only at its canonical path.
+   - `virtio-fs-live`: the virtiofs root is the bwrap view, so the host's masks, `.git` RO binds and CA overlays are already in place. The host binds the binary at `/tmp/cordon-vm/cordon-guest-init` on the bwrap `/tmp` tmpfs and points the kernel `init=` there; block images instead carry it at `/usr/lib/cordon/cordon-guest-init`.
+   - `ephemeral-tmpfs`: an overlayfs with the read-only ext4 base as lower and a tmpfs upper. The workspace ext4 image is mounted read-only at its canonical path.
+   - `btrfs-cow-overlay`: the run-scoped writable ext4 clone is the root. The workspace ext4 image is mounted read-only at its canonical path.
 3. Signals `ready` and waits for one **ExecEnvelope** on the control channel.
 4. Configures `eth0` and `/etc/resolv.conf` from the envelope, writes the envelope's entropy to `/dev/urandom`, applies `env`, `cwd` and `uid/gid`, then `exec`s the command with **stdio bound to the guest console**, so TUIs such as `opencode` work over the VMM's stdio.
 5. Reports `exit` with the status code. The guest then powers off (`reboot=t panic=-1`).
@@ -184,13 +185,13 @@ virtiofsd --socket-path=/tmp/cordon-vm/fs.sock --shared-dir=/ --sandbox=none --c
 qemu-system-x86_64 -M microvm,x-option-roms=off,pit=off,pic=off,isa-serial=on,rtc=off
   -enable-kvm -cpu host -smp <vcpus> -m <mib> -nodefaults -no-user-config -nographic -no-reboot
   -object memory-backend-memfd,id=mem,size=<mib>M,share=on -numa node,memdev=mem
-  -kernel <kernel> -append "console=ttyS0 quiet reboot=t panic=-1 rootfstype=virtiofs root=cordonroot init=/cordon-guest-init"
+  -kernel <kernel> -append "console=ttyS0 quiet reboot=t panic=-1 rootfstype=virtiofs root=cordonroot init=/tmp/cordon-vm/cordon-guest-init"
   -chardev socket,id=fs0,path=/tmp/cordon-vm/fs.sock -device vhost-user-fs-device,chardev=fs0,tag=cordonroot
   -netdev tap,id=n0,ifname=tcvm<N>,script=no,downscript=no -device virtio-net-device,netdev=n0   # omitted when fail-closed
   -device virtio-serial-device -chardev socket,id=ctl,path=/tmp/cordon-vm/ctl.sock,server=on,wait=off
   -device virtserialport,chardev=ctl,name=org.cordon.ctl -serial stdio
 ```
-virtiofsd uses `--sandbox=none` because bwrap already provides the namespaces and nested userns may be blocked. It exports `/` **as seen inside bwrap**, so the guest gets the same filesystem policy as a native run. A guest-root write to `.git/hooks` fails with `EROFS` (TV-VM-01). `cordon-guest-init` itself comes from a read-only bind of the installed binary.
+virtiofsd uses `--sandbox=none` because bwrap already provides the namespaces and nested userns may be blocked. It exports `/` **as seen inside bwrap**, so the guest gets the same filesystem policy as a native run. A guest-root write to `.git/hooks` fails with `EROFS` (TV-VM-01). `cordon-guest-init` itself comes from a read-only bind of the installed binary into the sandbox `/tmp` tmpfs.
 
 **Firecracker:** the supervisor runs `firecracker --api-sock /tmp/cordon-vm/api.sock --level Warning`, then calls `PUT /machine-config`, `/boot-source`, `/drives/rootfs` (RO base), `/drives/overlay` (when `btrfs-cow-overlay`), `/drives/workspace` (RO packed image), `/network-interfaces/eth0` (`host_dev_name: tcvm<N>`, omitted when fail-closed), `/vsock` (`uds_path`), `/entropy`, and finally `PUT /actions {"action_type":"InstanceStart"}`. Rate limits map to token buckets with explicit units:
 
@@ -202,7 +203,7 @@ virtiofsd uses `--sandbox=none` because bwrap already provides the namespaces an
 
 **Sealed workspace (block modes):** inside Gate 3, the workspace is packed into a read-only image at `/tmp/cordon-vm/workspace.img` with `mkfs.erofs`, or `mke2fs -d` when that is not installed. Size is capped (default 2 GiB, `--vm-workspace-cap`), and the image is always padded to the cap so its virtio-blk capacity is constant, which snapshot restore requires. The image is deleted on exit. Output write-back is out of scope for v1.
 
-**No `jailer`:** bwrap, AppArmor and Firecracker's built-in seccomp filters cover its role. cgroup v2 CPU and memory caps are a follow-up.
+**No `jailer`:** bwrap, AppArmor and Firecracker's built-in seccomp filters cover its role. Native launches use cgroup v2 CPU, memory and PID caps through `systemd-run --scope`; MicroVM guest quotas are carried in the VM plan.
 
 ## 9. Snapshots (Firecracker only)
 
@@ -240,7 +241,7 @@ VM_SNAPSHOT python-warm
 ```
 Unknown keys are errors, never silently ignored. Both formats round-trip through `to_toml_string` and `to_cordonfile_string`.
 
-**CLI:** `--vm-backend`, `--vm-vcpus`, `--vm-memory`, `--vm-disk-mode`, `--vm-kernel`, `--vm-rootfs`, `--vm-snapshot`, `--vm-workspace-cap`. Subcommands: `cordon vm snapshot {create,restore,list,rm}` and `cordon render-apparmor -p <slug> --microvm`. CLI flags override Cordonfile values. `--dry-run` prints the full plan, including the VMM argv and the Firecracker API sequence.
+**CLI:** `--vm-backend`, `--vm-vcpus`, `--vm-memory`, `--vm-disk-mode`, `--vm-kernel`, `--vm-rootfs`, `--vm-snapshot`, `--vm-workspace-cap`. CLI flags override Cordonfile values. `--dry-run` prints the full plan, including the VMM argv and the Firecracker API sequence. Named snapshots are managed through the control plane (`POST /api/v1/sandboxes/{id}/snapshots`, `GET /api/v1/snapshots`, `DELETE /api/v1/snapshots/{name}`); the supervisor writes a snapshot when `CORDON_VM_SNAPSHOT_CREATE` is forwarded and restores one through `disk_mode = "snapshot-restore"`.
 
 **API:** `POST /api/v1/compile` and `POST /api/v1/compile-config` accept an optional `vm` object and return `microvm` in the plan. All existing request and response shapes are unchanged.
 
@@ -250,8 +251,10 @@ Unknown keys are errors, never silently ignored. Both formats round-trip through
 |---|---|
 | `kvm_device_accessible` | `/dev/kvm` exists and is readable and writable by the current user |
 | `tun_device_accessible` | `/dev/net/tun` exists, and the `tcvm*` pool is present in the netns when running as root |
-| `microvm_vmm_binaries` | Detail lists the paths and versions of `firecracker`, `qemu-system-x86_64` and `virtiofsd`. Passes if at least one engine is complete |
-| `btrfs_reflink_support` | `/var/lib/cordon` is on Btrfs. The check uses a `cp --reflink=always` probe in a temp dir |
+| `microvm_vmm_binaries` | Detail lists the paths of `firecracker`, `qemu-system-x86_64` and `virtiofsd`. Passes if at least one engine is complete (Firecracker, or QEMU plus virtiofsd) |
+| `microvm_kernel_images` | Passes when at least one regular kernel image exists under the allowlisted kernel roots. The detail points at the packaged kernel fragment when none is present |
+| `microvm_rootfs_images` | Passes when at least one regular rootfs image exists under the allowlisted image roots. Sealed block modes still require an ext4 or erofs image |
+| `btrfs_reflink_support` | `/var/lib/cordon` (or its nearest existing ancestor) is on Btrfs, read from `/proc/self/mountinfo` without writing anything |
 
 `/dev/vhost-vsock` is no longer checked. README, QUICKSTART and CHANGELOG move from "11-point" to "15-point".
 
@@ -271,7 +274,7 @@ The base (non-VM) profiles gain an explicit `deny /dev/kvm rw,`. The existing `d
 
 **Fast (unit, no KVM):**
 - the full 4 x 4 backend/disk-mode matrix
-- golden wire names, shared with Python
+- golden wire names (`tests/golden/microvm_spec_cases.json`)
 - VM-INV-2 path cases: symlinked parent, `/dev/sda`, `/etc/shadow`, `~/.ssh/x`, `..` traversal, wrong root for kind
 - VM-INV-4 and VM-INV-5 rejections
 - EC-01 binds ordered before the VMM exec
@@ -283,14 +286,14 @@ The base (non-VM) profiles gain an explicit `deny /dev/kvm rw,`. The existing `d
 
 Coverage stays >= 90%, with zero `unwrap_used` / `expect_used`.
 
-**Contract:** byte-for-byte JSON parity between Rust and `src/cordon/` for `/api/v1/compile` across all four backends, the error payloads, and the envelope fixtures.
+**Contract:** deterministic JSON contract across all four backends (`/api/v1/compile`), RFC 7807 error payloads, and envelope fixtures (`tests/golden/microvm_spec_cases.json`).
 
 **Integration (`#[ignore]`, needs `/dev/kvm`, VMM binaries and a provisioned netns):**
 
 | Id | Scenario | Expected |
 |---|---|---|
 | TV-VM-01 | Guest root runs `echo x > $WS/.git/hooks/pre-commit` (qemu-microvm, virtio-fs-live) | `EROFS` |
-| TV-VM-02 | Guest POSTs a synthetic `sk-...` / `github_pat_...` (firecracker, Inspected) | mitmproxy 403 plus an audit event |
+| TV-VM-02 | Guest POSTs a synthetic `sk-...` / `github_pat_...` (firecracker, Inspected) | Gate 4 L7 proxy 403 plus an audit event |
 | TV-VM-03 | Snapshot restore to `ready`; qemu-microvm cold boot | < 35 ms / < 200 ms (benchmark, reported not gated) |
 | TV-VM-04 | Guest raw TCP 9999 egress | dropped (host FORWARD DROP) |
 | TV-VM-05 | Guest UDP 443 (QUIC) | rejected |
@@ -307,7 +310,7 @@ Coverage stays >= 90%, with zero `unwrap_used` / `expect_used`.
 | `cordon-guest-init` with a framed JSON envelope | Command execution and CA/env injection need a defined in-guest agent |
 | `krun` reserved | `krunvm` builds VMs from OCI images; libkrun bundles its kernel and uses TSI networking |
 | Unix-socket control channel, no `vsock_cid` | vhost-vsock CIDs are host-global; Firecracker uses hybrid vsock over a Unix socket anyway |
-| Explicit wire names | `qemu-microvm` / `krun` must match across JSON, TOML, CLI, and the Python reference stack |
+| Explicit wire names | `qemu-microvm` / `krun` must match across JSON, TOML, and CLI |
 | Explicit units (`_mib_s`, `_mbit_s`) | `mbps` is ambiguous between MB/s and Mbit/s |
 | Stdio on the guest console | Interactive TUIs (coding agents) need a terminal |
 | VMGENID, per-run entropy, fresh-boot-only `0600` snapshots | Snapshot clones would otherwise share RNG state and could carry secrets |

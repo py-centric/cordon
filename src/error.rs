@@ -81,6 +81,10 @@ pub enum CordonError {
     /// MicroVM runtime prerequisite is unavailable (KVM, tap pool, or VMM binary).
     #[error("MicroVM unavailable: {0}")]
     MicroVmUnavailable(String),
+
+    /// Kernel policy discovery or an enforce-mode transition could not be verified.
+    #[error("AppArmor unavailable: {0}")]
+    AppArmorUnavailable(String),
 }
 
 /// RFC 7807 compliant problem details payload (`application/problem+json`).
@@ -156,12 +160,15 @@ impl CordonError {
             Self::MicroVmUnavailable(_) => {
                 "MicroVM runtime is unavailable on this host (see trace id)"
             }
+            Self::AppArmorUnavailable(_) => {
+                "AppArmor confinement could not be verified on this host (see trace id)"
+            }
         }
     }
 
     /// Maps a domain error into an HTTP status code and RFC 7807 problem details structure.
     ///
-    /// The `detail` field carries only the stable message from [`Self::stable_client_detail`];
+    /// The `detail` field carries only the stable message from `Self::stable_client_detail`;
     /// the full error (including host paths and OS errors) is logged server-side.
     pub fn to_problem_details(&self, instance: &str, trace_id: &str) -> Rfc7807ProblemDetails {
         let (status, title) = match self {
@@ -175,7 +182,9 @@ impl CordonError {
             | Self::IncompatibleVmDiskMode { .. }
             | Self::UnsafeMicroVmImage { .. }
             | Self::UnsupportedVmOption(_) => (422_u16, "Unprocessable Entity"),
-            Self::MicroVmUnavailable(_) => (503_u16, "Service Unavailable"),
+            Self::MicroVmUnavailable(_) | Self::AppArmorUnavailable(_) => {
+                (503_u16, "Service Unavailable")
+            }
             Self::Io(_) | Self::Serialization(_) => (500_u16, "Internal Server Error"),
         };
 

@@ -1,0 +1,3 @@
+Welcome to PyCentric Cordon, our Layer Zero Enterprise Security Sandbox and Policy Control Plane.
+Running in Rust on port 8095, Cordon enforces five-gate kernel confinement across network namespaces, AppArmor 4.0, Bubblewrap, Layer 7 MITM inspection, and PCAP telemetry.
+Operators inspect live host diagnostics, select from six universal workload profiles, simulate Layer 7 egress rules and secret exfiltration blocks, inspect AppArmor and network policies, and switch seamlessly between Obsidian Dark, Daylight Ivory, and WCAG AAA High Contrast themes.

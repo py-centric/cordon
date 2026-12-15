@@ -1,0 +1,58 @@
+execution:
+  - concurrency: 10
+    ramp-up: 5s
+    hold-for: 30s
+    scenario: cordon-control-plane
+
+scenarios:
+  cordon-control-plane:
+    requests:
+      - url: http://127.0.0.1:8787/health/liveness
+        method: GET
+        label: cordon-liveness
+        assert:
+          - subject: http-code
+            contains: ["200"]
+      - url: http://127.0.0.1:8787/openapi.json
+        method: GET
+        label: cordon-openapi
+        assert:
+          - subject: http-code
+            contains: ["200"]
+      - url: http://127.0.0.1:8787/api/v1/profiles
+        method: GET
+        label: cordon-profiles
+        assert:
+          - subject: http-code
+            contains: ["200"]
+      - url: http://127.0.0.1:8787/api/v1/compile
+        method: POST
+        label: cordon-compile
+        headers:
+          Content-Type: application/json
+        body: '{"profile":"ai-agent","workspace":".","command":["/bin/true"]}'
+        assert:
+          - subject: http-code
+            contains: ["200"]
+      - url: http://127.0.0.1:8787/api/v1/evaluate-l7
+        method: POST
+        label: cordon-evaluate-l7
+        headers:
+          Content-Type: application/json
+        body: '{"profile":"ai-agent","url":"https://api.github.com/repos","method":"GET"}'
+        assert:
+          - subject: http-code
+            contains: ["200"]
+
+reporting:
+  - module: passfail
+    sla:
+      - metric: p95-response-time
+        threshold: 200.0
+        action: stop
+      - metric: p99-response-time
+        threshold: 500.0
+        action: stop
+      - metric: fail-rate
+        threshold: 0.0
+        action: stop

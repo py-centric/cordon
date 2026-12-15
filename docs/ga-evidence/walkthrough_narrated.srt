@@ -1,0 +1,46 @@
+1
+00:00:00,000 --> 00:00:03,248
+Welcome to PyCentric Cordon, our
+Layer Zero Enterprise Security
+
+2
+00:00:03,248 --> 00:00:06,496
+Sandbox and Policy Control Plane.
+
+3
+00:00:06,916 --> 00:00:11,759
+Running in Rust on port 8095, Cordon
+enforces five-gate kernel confinement
+
+4
+00:00:11,759 --> 00:00:16,602
+across network namespaces, AppArmor
+4.0, Bubblewrap, Layer 7 MITM
+
+5
+00:00:16,602 --> 00:00:21,445
+inspection, and PCAP telemetry.
+
+6
+00:00:21,865 --> 00:00:25,761
+Operators inspect live host
+diagnostics, select from six
+
+7
+00:00:25,761 --> 00:00:29,657
+universal workload profiles, simulate
+Layer 7 egress rules and secret
+
+8
+00:00:29,657 --> 00:00:33,553
+exfiltration blocks, inspect AppArmor
+and network policies, and switch
+
+9
+00:00:33,553 --> 00:00:37,449
+seamlessly between Obsidian Dark,
+Daylight Ivory, and WCAG AAA High
+
+10
+00:00:37,449 --> 00:00:41,345
+Contrast themes.

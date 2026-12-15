@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${1:-}" == "purge" ]]; then
+    if command -v apparmor_parser >/dev/null 2>&1; then
+        apparmor_parser -R /etc/apparmor.d/usr.local.bin.agent-shell 2>/dev/null || true
+    fi
+    rm -f /etc/sudoers.d/cordon
+    rm -f /etc/apparmor.d/usr.local.bin.agent-shell
+    rm -rf /etc/cordon
+    rm -rf /var/lib/cordon
+    rm -rf /var/log/cordon
+    rm -rf /run/cordon
+    if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+        systemctl daemon-reload || true
+    fi
+fi
+
+exit 0
