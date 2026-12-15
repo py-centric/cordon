@@ -287,3 +287,77 @@ tmpfs_size_mb = 512
     assert!(CordonEnvironmentConfig::from_toml_str("[sandbox]\nunknown_arr = [\"x\"]\n").is_err());
     assert!(CordonEnvironmentConfig::from_toml_str("[sandbox]\ntmpfs_size_mb = bad\n").is_err());
 }
+
+#[test]
+fn test_sovereign_zero_google_template_enforces_no_google_egress() {
+    let path = "configs/sovereign-zero-google.cordon.toml";
+    let Ok(cfg) = CordonEnvironmentConfig::from_file(Path::new(path)) else {
+        panic!("Failed to load {path}");
+    };
+    let Ok(profile) = cfg.build_profile() else {
+        panic!("Failed to build profile for {path}");
+    };
+
+    // The merged effective allowlist (base profile + config) must contain zero
+    // Google endpoints, in both allowed_domains and post_allowed_hosts.
+    let google_markers = ["google", "gstatic", "recaptcha"];
+    for domain in profile
+        .allowed_domains
+        .iter()
+        .chain(profile.post_allowed_hosts.iter())
+    {
+        let lower = domain.to_ascii_lowercase();
+        assert!(
+            !google_markers.iter().any(|m| lower.contains(m)),
+            "Google endpoint '{domain}' must not appear in the sovereign allowlist"
+        );
+    }
+
+    // The explicit Google deny-list must be present in the merged profile.
+    for required in [
+        "generativelanguage.googleapis.com",
+        "aiplatform.googleapis.com",
+        "fonts.googleapis.com",
+        "fonts.gstatic.com",
+        "accounts.google.com",
+        "recaptcha.net",
+        "googletagmanager.com",
+        "google-analytics.com",
+        "maps.googleapis.com",
+    ] {
+        assert!(
+            profile.denied_domains.iter().any(|d| d == required),
+            "Required denied domain '{required}' missing from sovereign profile"
+        );
+    }
+
+    let evaluator = CordonPolicyEvaluator::new(profile.clone());
+
+    // Google endpoints are blocked by the explicit deny-list (before allowlist).
+    for url in [
+        "https://generativelanguage.googleapis.com/v1beta/models",
+        "https://fonts.gstatic.com/s/roboto/v30/font.woff2",
+        "https://www.googletagmanager.com/gtag/js",
+        "https://maps.googleapis.com/maps/api/js",
+    ] {
+        let decision = evaluator.evaluate_request(url, "GET", None);
+        assert_eq!(
+            decision.verdict,
+            Verdict::Block,
+            "Google URL must be blocked: {url}"
+        );
+        assert!(
+            decision.matched_rule.starts_with("DENY_DOMAIN:"),
+            "Expected DENY_DOMAIN rule for {url}, got {}",
+            decision.matched_rule
+        );
+    }
+
+    // Fail-closed: a non-allowlisted, non-Google host is still blocked.
+    let miss = evaluator.evaluate_request("https://example-not-allowed.invalid/", "GET", None);
+    assert_eq!(miss.verdict, Verdict::Block);
+
+    // A sovereign non-Google LLM provider remains reachable for reads.
+    let allowed = evaluator.evaluate_request("https://api.anthropic.com/v1/messages", "GET", None);
+    assert_eq!(allowed.verdict, Verdict::Allow);
+}
