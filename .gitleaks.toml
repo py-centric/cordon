@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Verified synthetic secret-redaction and L7 policy test fixtures"
+paths = [
+  '''^src/l7_proxy/tests\.rs$''',
+  '''^src/l7_policy/tests\.rs$''',
+  '''^src/l7_proxy\.rs$''',
+  '''^src/l7_policy\.rs$''',
+  '''^tests/golden/l7_corpus\.json$''',
+  '''^tests/test_cordon\.py$''',
+]
