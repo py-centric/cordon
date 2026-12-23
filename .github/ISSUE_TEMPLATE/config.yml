@@ -1,8 +1,5 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
-  - name: Report a security vulnerability
-    url: https://github.com/py-centric/cordon/blob/main/SECURITY.md
-    about: Report security vulnerabilities PRIVATELY to security@pycentric.co.za. Do NOT file a public issue with security details.
-  - name: Questions about licensing or commercial use
-    url: https://github.com/py-centric/cordon/blob/main/docs/OPEN_CORE_FAQ.md
-    about: Open core vs commercial scope, AGPL-3.0-only terms, and PyCentric licensing FAQ.
+  - name: Security Vulnerability (Private Report)
+    url: https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability
+    about: Please use the repository Security tab -> Advisories -> Report a vulnerability.

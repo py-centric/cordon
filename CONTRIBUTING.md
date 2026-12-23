@@ -45,3 +45,7 @@ policy in [`SECURITY.md`](SECURITY.md).
 
 Be respectful and constructive. Maintainers may close contributions that do not
 meet these standards or that violate the licence boundaries in `NOTICE.md`.
+
+## Contributions Policy
+
+This repository is published as open source for transparency and public use. Unsolicited pull requests and feature requests **may not be accepted** or reviewed and may be closed at the maintainer's sole discretion.

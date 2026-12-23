@@ -54,7 +54,7 @@ void main() {
   final planFixture = <String, dynamic>{
     'profile_name': 'ai-agent',
     'workload_kind': 'ai-agent',
-    'canonical_workspace': '/home/v/work',
+    'canonical_workspace': '/home/user/work',
     'bwrap_argv': ['bwrap', '--ro-bind', '/', '/'],
     'netns_exec_argv': ['ip', 'netns', 'exec', 'agent-net'],
     'full_argv': ['ip', 'netns', 'exec', 'agent-net', 'bwrap'],

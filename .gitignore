@@ -41,3 +41,10 @@ tea.db-wal
 # OS & Editor files
 .DS_Store
 *.swp
+
+# OSS publish hygiene
+.idea/
+.env
+.env.local
+*.key
+*.pem

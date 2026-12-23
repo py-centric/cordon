@@ -394,7 +394,7 @@ pub fn parse_tmux_plugin_directive(line: &str) -> Option<String> {
     }
 }
 
-/// Formats a path in Fish-shell `prompt_pwd` style (`/home/v/Projects/cordon` -> `~/P/cordon`).
+/// Formats a path in Fish-shell `prompt_pwd` style (`<WORKSPACE>/cordon` -> `~/P/cordon`).
 pub fn abbreviate_fish_path(path: &Path) -> String {
     let raw = path.to_string_lossy();
     let home_replaced = if let Ok(home) = std::env::var("HOME") {

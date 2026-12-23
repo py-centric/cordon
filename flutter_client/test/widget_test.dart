@@ -94,7 +94,7 @@ String _emptyEventsBody() => jsonEncode({'events': <Object>[]});
 String _planBody() => jsonEncode({
       'profile_name': 'ai-agent',
       'workload_kind': 'ai-agent',
-      'canonical_workspace': '/home/v/work',
+      'canonical_workspace': '/home/user/work',
       'bwrap_argv': ['bwrap', '--ro-bind', '/', '/'],
       'netns_exec_argv': ['ip', 'netns', 'exec', 'agent-net'],
       'full_argv': ['ip', 'netns', 'exec', 'agent-net', 'bwrap', '--ro-bind', '/', '/'],
@@ -585,7 +585,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Profile: ai-agent'), findsOneWidget);
-      expect(find.text('Workspace: /home/v/work'), findsOneWidget);
+      expect(find.text('Workspace: /home/user/work'), findsOneWidget);
       expect(
         find.text('Gates Applied: bwrap, apparmor, netns, mitmproxy, tshark'),
         findsOneWidget,
