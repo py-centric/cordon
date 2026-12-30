@@ -23,7 +23,7 @@ jobs:
     name: hygiene
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Full history: export-public.sh --check-only runs gitleaks in git
           # mode over the repository history (same as ci.yml secret-scan).
