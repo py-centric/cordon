@@ -5,6 +5,7 @@ Priority: optional
 Architecture: amd64
 Depends: libc6 (>= 2.34), bubblewrap (>= 0.8.0), iproute2, iptables
 Recommends: apparmor (>= 4.0), mitmproxy
+Suggests: tealdeer
 Maintainer: PyCentric Security Architecture <security@pycentric.co.za>
 Homepage: https://pycentric.co.za
 Description: Universal 5-Gate Host Sandbox and L3/L4/L7 Network Inspection Engine

@@ -276,6 +276,60 @@ class AppLocalizationsAf extends AppLocalizations {
   }
 
   @override
+  String get navSandboxes => 'Sandputte';
+
+  @override
+  String get navJobs => 'Take';
+
+  @override
+  String get navMicroVM => 'MikroVM';
+
+  @override
+  String get sandboxesTitle => 'Sandputte';
+
+  @override
+  String get sandboxesNewTooltip => 'Nuwe Sandput';
+
+  @override
+  String get sandboxesRefreshTooltip => 'Verfris Sandputte';
+
+  @override
+  String get jobsTitle => 'Take';
+
+  @override
+  String get jobsRefreshTooltip => 'Verfris Take';
+
+  @override
+  String get microvmTitle => 'MikroVM';
+
+  @override
+  String get microvmRefreshTooltip => 'Verfris MikroVM';
+
+  @override
+  String get microvmImagesTab => 'Beelde';
+
+  @override
+  String get microvmSnapshotsTab => 'Oomblikopnames';
+
+  @override
+  String get toolbarRefresh => 'Verfris';
+
+  @override
+  String get snapshotsCreateTitle => 'Skep Oomblikopname';
+
+  @override
+  String get snapshotsNameLabel => 'Oomblikopname Naam';
+
+  @override
+  String get snapshotsCreateButton => 'Skep';
+
+  @override
+  String get creating => 'Skep tans...';
+
+  @override
+  String get snapshotsOutputName => 'Oomblikopname Naam';
+
+  @override
   String get attributionFooter =>
       'Developed by PyCentric | Cordon Laag 0 Sekuriteitsenjin (ADR-L0-SEC-02) | AGPL-3.0-only | Bron: https://github.com/pycentric/cordon';
 }

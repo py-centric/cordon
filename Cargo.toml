@@ -1,6 +1,6 @@
 [package]
 name = "pycentric-cordon"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Cordon: zero-unsafe Rust Linux execution sandbox with a reproducible Cordonfile engine and L3-L7 network inspection (netns, AppArmor, bubblewrap, L7 egress policy, PCAP). AGPL-3.0-only."
@@ -9,10 +9,16 @@ description = "Cordon: zero-unsafe Rust Linux execution sandbox with a reproduci
 license = "AGPL-3.0-only"
 authors = ["PyCentric <engineering@pycentric.co.za>"]
 publish = false
+# `cargo run` resolves to the operator CLI, not the guest PID 1 helper.
+default-run = "cordon"
 
 [[bin]]
 name = "cordon"
 path = "src/main.rs"
+
+[[bin]]
+name = "cordon-guest-init"
+path = "src/bin/cordon_guest_init.rs"
 
 [lib]
 name = "cordon"
@@ -21,10 +27,15 @@ path = "src/lib.rs"
 [dependencies]
 anyhow = "1.0"
 axum = "0.8"
+base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4.6", features = ["derive"] }
 clap_complete = "4.6"
 crossterm = "0.28"
+http-body-util = "0.1"
+hyper = { version = "1.12", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "tokio", "http1"] }
+nix = { version = "0.32", features = ["mount", "sched", "process", "term", "socket", "fs", "user", "reboot", "signal"] }
 ratatui = "0.29"
 regex = "1.12"
 serde = { version = "1.0", features = ["derive"] }
@@ -33,6 +44,10 @@ thiserror = "2.0"
 tokio = { version = "1.50", features = ["full"] }
 tracing = "0.1"
 uuid = { version = "1.18", features = ["v4", "serde"] }
+
+[features]
+# Test-only AppArmor target injection. Never enable this for production builds.
+test-support = []
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -47,5 +62,7 @@ must_use_candidate = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 doc_markdown = "allow"
+# Serialized domain/config structs intentionally expose >3 boolean flags (3 structs);
+# CLI/REPL/TUI dispatchers and renderers intentionally exceed 100 lines (18 functions).
 struct_excessive_bools = "allow"
 too_many_lines = "allow"

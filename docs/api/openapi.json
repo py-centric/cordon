@@ -1,0 +1,1928 @@
+{
+  "components": {
+    "parameters": {
+      "IdempotencyKey": {
+        "description": "Optional client idempotency correlation key echoed on the response.",
+        "in": "header",
+        "name": "Idempotency-Key",
+        "required": false,
+        "schema": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "Problem": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        },
+        "description": "RFC 7807 Problem Details"
+      }
+    },
+    "schemas": {
+      "CompileConfigRequest": {
+        "properties": {
+          "command_override": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config_content": {
+            "type": "string"
+          },
+          "format": {
+            "default": "cordonfile",
+            "enum": [
+              "cordonfile",
+              "dockerfile",
+              "toml",
+              "json"
+            ],
+            "type": "string"
+          },
+          "workspace_override": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "config_content"
+        ],
+        "type": "object"
+      },
+      "CompileLaunchRequest": {
+        "properties": {
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "extra_masked_binaries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "extra_rw_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "profile": {
+            "default": "ai-agent",
+            "type": "string"
+          },
+          "vm": {
+            "$ref": "#/components/schemas/RawMicroVmSpec"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace",
+          "command"
+        ],
+        "type": "object"
+      },
+      "ConfigEditorRequest": {
+        "properties": {
+          "command_override": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config_content": {
+            "type": "string"
+          },
+          "format": {
+            "default": "cordonfile",
+            "enum": [
+              "json",
+              "toml",
+              "cordonfile",
+              "dockerfile"
+            ],
+            "type": "string"
+          },
+          "output_format": {
+            "default": "json",
+            "enum": [
+              "json",
+              "toml",
+              "cordonfile"
+            ],
+            "type": "string"
+          },
+          "workspace_override": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "config_content"
+        ],
+        "type": "object"
+      },
+      "CordonEnvironmentConfig": {
+        "description": "Complete JSON configuration accepted by format=json. All fields are optional and use serde defaults. Host launch prerequisites are checked separately by compile/run.",
+        "properties": {
+          "allowed_binaries": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "allowed_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "base_profile": {
+            "default": "ai-agent",
+            "type": "string"
+          },
+          "command": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "command_groups": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cpu_quota_percent": {
+            "default": null,
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "denied_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "directory_groups": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enable_build_scratch": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "filesystem_mode": {
+            "default": null,
+            "enum": [
+              "workspace_rw",
+              "workspace_ro",
+              "strict_ro",
+              null
+            ]
+          },
+          "isolate_home_tmpfs": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "mask_binaries": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "masked_dirs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "memory_limit_mb": {
+            "default": null,
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "default": "cordon-env",
+            "type": "string"
+          },
+          "network_mode": {
+            "default": null,
+            "enum": [
+              "inspected",
+              "allowlist_only",
+              "direct",
+              "none",
+              null
+            ]
+          },
+          "pids_max": {
+            "default": null,
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "plugins": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "post_allowed_hosts": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "protect_git_dir": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ro_binds": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rw_binds": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tmpfs_size_mb": {
+            "default": null,
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "vm": {
+            "anyOf": [
+              {
+                "properties": {
+                  "backend": {
+                    "enum": [
+                      "native-bwrap",
+                      "qemu-microvm",
+                      "firecracker",
+                      "krun"
+                    ],
+                    "type": "string"
+                  },
+                  "disk_mode": {
+                    "enum": [
+                      "virtio-fs-live",
+                      "ephemeral-tmpfs",
+                      "btrfs-cow-overlay",
+                      "snapshot-restore",
+                      null
+                    ]
+                  },
+                  "kernel_image": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "memory_mib": {
+                    "maximum": 65536,
+                    "minimum": 128,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "rate_limits": {
+                    "properties": {
+                      "disk_bandwidth_mib_s": {
+                        "minimum": 0,
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "disk_iops": {
+                        "minimum": 0,
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "net_bandwidth_mbit_s": {
+                        "minimum": 0,
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      }
+                    },
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "rootfs_image": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "snapshot": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "vcpus": {
+                    "maximum": 32,
+                    "minimum": 1,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "title": "CordonEnvironmentConfig",
+        "type": "object"
+      },
+      "EvaluateL7Request": {
+        "properties": {
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "method": {
+            "default": "GET",
+            "type": "string"
+          },
+          "profile": {
+            "default": "ai-agent",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "url"
+        ],
+        "type": "object"
+      },
+      "JobLogsResponse": {
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "type": "object"
+      },
+      "ProblemDetails": {
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "trace_id"
+        ],
+        "type": "object"
+      },
+      "RawMicroVmSpec": {
+        "properties": {
+          "backend": {
+            "enum": [
+              "native-bwrap",
+              "qemu-microvm",
+              "firecracker",
+              "krun"
+            ],
+            "type": "string"
+          },
+          "disk_mode": {
+            "enum": [
+              "virtio-fs-live",
+              "ephemeral-tmpfs",
+              "btrfs-cow-overlay",
+              "snapshot-restore",
+              null
+            ]
+          },
+          "kernel_image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "memory_mib": {
+            "maximum": 65536,
+            "minimum": 128,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rate_limits": {
+            "properties": {
+              "disk_bandwidth_mib_s": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "disk_iops": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "net_bandwidth_mbit_s": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "rootfs_image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "snapshot": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vcpus": {
+            "maximum": 32,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SandboxCreateRequest": {
+        "properties": {
+          "command": {
+            "description": "Nonempty saved command overrides config CMD. Empty/omitted inherits config CMD, then defaults to /bin/bash --norc. Saved workspace and present quota/VM overrides apply identically to compile and run.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config_content": {
+            "type": "string"
+          },
+          "config_format": {
+            "enum": [
+              "cordonfile",
+              "toml",
+              "json"
+            ],
+            "type": "string"
+          },
+          "cpu_quota_percent": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "memory_limit_mb": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "microvm": {
+            "$ref": "#/components/schemas/RawMicroVmSpec"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pids_max": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "profile",
+          "workspace"
+        ],
+        "type": "object"
+      },
+      "SandboxJob": {
+        "properties": {
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "run",
+              "snapshot_create"
+            ]
+          },
+          "pid": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sandbox_id": {
+            "type": "string"
+          },
+          "snapshot_name": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "exited",
+              "failed",
+              "stopped"
+            ]
+          }
+        },
+        "required": [
+          "job_id",
+          "sandbox_id",
+          "status",
+          "pid",
+          "exit_code",
+          "started_at",
+          "ended_at",
+          "command",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SandboxUpdateRequest": {
+        "properties": {
+          "clear_config": {
+            "type": "boolean"
+          },
+          "clear_cpu_quota_percent": {
+            "type": "boolean"
+          },
+          "clear_memory_limit_mb": {
+            "type": "boolean"
+          },
+          "clear_microvm": {
+            "type": "boolean"
+          },
+          "clear_pids_max": {
+            "type": "boolean"
+          },
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config_content": {
+            "type": "string"
+          },
+          "config_format": {
+            "type": "string"
+          },
+          "cpu_quota_percent": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "memory_limit_mb": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "microvm": {
+            "$ref": "#/components/schemas/RawMicroVmSpec"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pids_max": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "configured",
+              "running",
+              "stopped",
+              "error"
+            ],
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Zero-unsafe Rust Linux execution sandbox and L3-L7 network telemetry control plane.",
+    "license": {
+      "name": "AGPL-3.0-only"
+    },
+    "title": "PyCentric Cordon Control Plane API",
+    "version": "2.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/apparmor/{profile}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "AppArmor policy"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Render AppArmor 4.0 MAC profile"
+      }
+    },
+    "/api/v1/compile": {
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompileLaunchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Compiled launch plan"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Compile a sandbox launch plan"
+      }
+    },
+    "/api/v1/compile-config": {
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompileConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Compiled launch plan"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Compile a sandbox launch plan from Cordonfile/TOML config"
+      }
+    },
+    "/api/v1/config/normalize": {
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigEditorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "config": {
+                      "$ref": "#/components/schemas/CordonEnvironmentConfig"
+                    },
+                    "config_content": {
+                      "type": "string"
+                    },
+                    "format": {
+                      "type": "string"
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "format",
+                    "config_content",
+                    "config"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Normalize with existing config serializers. JSON is lossless; unsupported or lossy conversions return 400 rather than discarding fields."
+      }
+    },
+    "/api/v1/config/schema": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Standalone JSON Schema 2020-12 for the complete JSON configuration representation."
+      }
+    },
+    "/api/v1/config/validate": {
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigEditorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "config": {
+                      "$ref": "#/components/schemas/CordonEnvironmentConfig"
+                    },
+                    "valid": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "valid",
+                    "config"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Validate config syntax and declarative semantics without compiling mounts or launching host policy. Does not verify live host prerequisites."
+      }
+    },
+    "/api/v1/doctor": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Doctor report"
+          }
+        },
+        "summary": "Run host kernel LSM and sandbox toolchain checks"
+      }
+    },
+    "/api/v1/evaluate-l7": {
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateL7Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "L7 policy decision"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Evaluate an outbound HTTP/HTTPS flow against L7 policy"
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Applied after filtering; values are clamped to 1..5000.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring across event text and details.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact case-insensitive INFO, WARNING or CRITICAL. Unknown values match no events.",
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact case-insensitive ALLOW, BLOCK or AUDIT. Unknown values match no events.",
+            "in": "query",
+            "name": "verdict",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact profile slug.",
+            "in": "query",
+            "name": "profile",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Audit events"
+          }
+        },
+        "summary": "Fetch recent audit telemetry events"
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Healthy"
+          }
+        },
+        "summary": "API v1 health status"
+      }
+    },
+    "/api/v1/images": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Image inventory"
+          }
+        },
+        "summary": "List allowlisted MicroVM kernel and rootfs images"
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Applied after filtering; values are clamped to 1..5000.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring, filtered before limit.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact sandbox UUID.",
+            "in": "query",
+            "name": "sandbox_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive running, exited, failed or stopped.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive run or snapshot_create.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SandboxJob"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "List retained jobs, newest first. Omitted limit returns the legacy complete array."
+      }
+    },
+    "/api/v1/jobs/{job_id}": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Retained job UUID.",
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxJob"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Get retained job status by stable identity. Jobs are process-local and lost on server restart."
+      }
+    },
+    "/api/v1/jobs/{job_id}/logs": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Retained job UUID.",
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Applied after filtering; values are clamped to 1..5000.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring, filtered before limit.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "lines": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "lines"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Read newest matching log lines for a retained job, returned oldest first. Default limit 200."
+      }
+    },
+    "/api/v1/meta": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Metadata"
+          }
+        },
+        "summary": "Build and AGPL-3.0-only legal notice metadata"
+      }
+    },
+    "/api/v1/network/{profile}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Network commands"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Render Linux network namespace setup commands"
+      }
+    },
+    "/api/v1/profiles": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Profile list"
+          }
+        },
+        "summary": "List built-in workload isolation profiles"
+      }
+    },
+    "/api/v1/profiles/{profile}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Profile"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Retrieve a single workload profile"
+      }
+    },
+    "/api/v1/sandboxes": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Sandbox list"
+          }
+        },
+        "summary": "List stored sandbox definitions"
+      },
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Created sandbox"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Create a sandbox definition"
+      }
+    },
+    "/api/v1/sandboxes/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted sandbox"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Delete a sandbox definition"
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sandbox"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Get a sandbox definition"
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated sandbox"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Update a sandbox definition"
+      }
+    },
+    "/api/v1/sandboxes/{id}/compile": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Compiled launch plan"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Compile a stored sandbox definition"
+      }
+    },
+    "/api/v1/sandboxes/{id}/events": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Applied after filtering; values are clamped to 1..5000.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring across event text and details.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact case-insensitive INFO, WARNING or CRITICAL. Unknown values match no events.",
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact case-insensitive ALLOW, BLOCK or AUDIT. Unknown values match no events.",
+            "in": "query",
+            "name": "verdict",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact profile slug.",
+            "in": "query",
+            "name": "profile",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sandbox audit events"
+          }
+        },
+        "summary": "List audit events associated with a sandbox"
+      }
+    },
+    "/api/v1/sandboxes/{id}/logs": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Applied after filtering; values are clamped to 1..5000.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring, filtered before limit.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Job log lines"
+          }
+        },
+        "summary": "Read the latest sandbox job log"
+      }
+    },
+    "/api/v1/sandboxes/{id}/run": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxJob"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Start a sandbox as a managed job"
+      }
+    },
+    "/api/v1/sandboxes/{id}/snapshots": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxJob"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Create a named Firecracker snapshot"
+      }
+    },
+    "/api/v1/sandboxes/{id}/status": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Job status or null"
+          }
+        },
+        "summary": "Get the latest sandbox job status"
+      }
+    },
+    "/api/v1/sandboxes/{id}/stop": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stopped job"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Stop the active sandbox job"
+      }
+    },
+    "/api/v1/snapshots": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Snapshot inventory"
+          }
+        },
+        "summary": "List named snapshots"
+      }
+    },
+    "/api/v1/snapshots/{name}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Delete a named snapshot"
+      }
+    },
+    "/api/v1/templates": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Templates"
+          }
+        },
+        "summary": "List reproducible Cordonfile templates"
+      }
+    },
+    "/api/v1/templates/{slug}": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Built-in template slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Output syntax.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "toml",
+                "cordonfile"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "config": {
+                      "$ref": "#/components/schemas/CordonEnvironmentConfig"
+                    },
+                    "config_content": {
+                      "type": "string"
+                    },
+                    "format": {
+                      "type": "string"
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "format",
+                    "config_content",
+                    "config"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Get real starter content. JSON is lossless; a requested legacy format that cannot represent the template returns 400."
+      }
+    },
+    "/health": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Healthy"
+          }
+        },
+        "summary": "Control plane health status"
+      }
+    },
+    "/health/dependencies": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Diagnostics report"
+          }
+        },
+        "summary": "Host LSM and sandbox toolchain diagnostics"
+      }
+    },
+    "/health/liveness": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Alive"
+          }
+        },
+        "summary": "Kubernetes/systemd liveness probe"
+      }
+    },
+    "/health/readiness": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Ready"
+          }
+        },
+        "summary": "Readiness probe"
+      }
+    },
+    "/metrics": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Prometheus metrics"
+          }
+        },
+        "summary": "Prometheus text exposition metrics"
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1.0 JSON"
+          }
+        },
+        "summary": "OpenAPI 3.1.0 schema document"
+      }
+    }
+  },
+  "servers": [
+    {
+      "description": "Local loopback control plane",
+      "url": "http://127.0.0.1:8095"
+    }
+  ]
+}

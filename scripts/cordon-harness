@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# cordon-harness: Launch opencode, pi, kiro-cli, copilot, or any coding harness
+# inside the PyCentric Cordon 5-gate sandbox with dynamic folder mounting.
+#
+# Usage:
+#   cordon-harness [OPTIONS] [--] <harness> [args...]
+#
+# Options:
+#   -w, --workspace <DIR>     Primary writable workspace directory (default: $PWD)
+#   -m, --mount <DIR[:ro|rw]> Dynamic extra mount (repeatable, defaults to :ro)
+#       --ro <DIR>            Shorthand for -m <DIR>:ro (repeatable)
+#       --rw <DIR>            Shorthand for -m <DIR>:rw (repeatable)
+#   -f, --config <TOML>       Override Cordonfile.toml path
+#   -p, --profile <PROFILE>   Override Cordon profile (default: ai-agent)
+#       --host-net            Opt-in direct host networking when agent-net netns is inactive
+#       --dry-run             Inspect compiled bwrap/netns/AppArmor launch plan (JSON)
+#       --json                Pass --json to cordon
+#   -h, --help                Show help
+#
+# Examples:
+#   cordon-harness -w ~/Projects/foss/L1_core_platform/za_money_rs -- opencode --version
+#   cordon-harness -w . -m ../shared_specs:ro -m /tmp/out:rw -- pi --version
+#   cordon-harness --dry-run -w . --ro ~/Projects/_index -- kiro-cli --version
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+DEFAULT_CONFIG="$(cd "${SCRIPT_DIR}/.." && pwd)/configs/coding-harness.cordon.toml"
+CONFIG="${CORDON_HARNESS_CONFIG:-$DEFAULT_CONFIG}"
+WORKSPACE="$PWD"
+PROFILE=""
+HOST_NET=0
+DRY_RUN=0
+JSON_FLAG=0
+MOUNTS=()
+
+usage() {
+  sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+resolve_dir() {
+  local raw="$1"
+  if [[ "$raw" == "~"* ]]; then
+    raw="${HOME}${raw:1}"
+  fi
+  realpath -m "$raw"
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -w|--workspace)
+      WORKSPACE="$(resolve_dir "$2")"
+      shift 2
+      ;;
+    -m|--mount)
+      spec="$2"
+      mode="ro"
+      dir="$spec"
+      if [[ "$spec" == *":ro" ]]; then
+        dir="${spec%:ro}"
+        mode="ro"
+      elif [[ "$spec" == *":rw" ]]; then
+        dir="${spec%:rw}"
+        mode="rw"
+      fi
+      abs_dir="$(resolve_dir "$dir")"
+      if [[ ! -e "$abs_dir" ]]; then
+        echo "cordon-harness: mount path does not exist: $abs_dir" >&2
+        exit 2
+      fi
+      MOUNTS+=("${abs_dir}:${mode}")
+      shift 2
+      ;;
+    --ro)
+      abs_dir="$(resolve_dir "$2")"
+      if [[ ! -e "$abs_dir" ]]; then
+        echo "cordon-harness: RO mount path does not exist: $abs_dir" >&2
+        exit 2
+      fi
+      MOUNTS+=("${abs_dir}:ro")
+      shift 2
+      ;;
+    --rw)
+      abs_dir="$(resolve_dir "$2")"
+      if [[ ! -e "$abs_dir" ]]; then
+        echo "cordon-harness: RW mount path does not exist: $abs_dir" >&2
+        exit 2
+      fi
+      MOUNTS+=("${abs_dir}:rw")
+      shift 2
+      ;;
+    -f|--config)
+      CONFIG="$(resolve_dir "$2")"
+      shift 2
+      ;;
+    -p|--profile)
+      PROFILE="$2"
+      shift 2
+      ;;
+    --host-net)
+      HOST_NET=1
+      shift
+      ;;
+    --dry-run|--inspect)
+      DRY_RUN=1
+      shift
+      ;;
+    --json)
+      JSON_FLAG=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ ! -d "$WORKSPACE" ]]; then
+  echo "cordon-harness: workspace directory does not exist: $WORKSPACE" >&2
+  exit 2
+fi
+
+if [[ ! -f "$CONFIG" ]]; then
+  echo "cordon-harness: config not found: $CONFIG" >&2
+  exit 2
+fi
+
+if [[ $# -eq 0 ]]; then
+  set -- opencode
+fi
+
+# Resolve well-known harness shorthands so Nix/local binaries execute deterministically
+HARNESS="$1"
+shift || true
+HARNESS_ARGS=("$@")
+case "$HARNESS" in
+  pi)
+    # Resolve Nix pi cli.js entrypoint dynamically so system /usr/sbin/node runs cleanly
+    # under AppArmor agent_shell (enforce) without requiring /nix/store/** exec relaxation.
+    PI_CLI_JS=""
+    PI_BIN=""
+    if [[ -x "${HOME}/.nix-profile/bin/pi" ]]; then
+      PI_BIN="${HOME}/.nix-profile/bin/pi"
+    elif command -v pi >/dev/null 2>&1; then
+      PI_BIN="$(command -v pi)"
+    fi
+    if [[ -n "$PI_BIN" ]]; then
+      PI_PKG_ROOT="$(dirname "$(dirname "$(readlink -f "$PI_BIN")")")"
+      if [[ -f "${PI_PKG_ROOT}/lib/node_modules/pi-monorepo/dist/cli.js" ]]; then
+        PI_CLI_JS="${PI_PKG_ROOT}/lib/node_modules/pi-monorepo/dist/cli.js"
+      fi
+    fi
+    if [[ -n "$PI_CLI_JS" ]] && command -v node >/dev/null 2>&1; then
+      HARNESS="$(command -v node)"
+      HARNESS_ARGS=("$PI_CLI_JS" "${HARNESS_ARGS[@]}")
+    elif [[ -n "$PI_BIN" ]]; then
+      HARNESS="$PI_BIN"
+    fi
+    ;;
+  opencode)
+    if command -v opencode >/dev/null 2>&1; then
+      HARNESS="$(command -v opencode)"
+    fi
+    ;;
+  kiro|kiro-cli)
+    if [[ -x "${HOME}/.local/bin/kiro-cli" ]]; then
+      HARNESS="${HOME}/.local/bin/kiro-cli"
+    elif command -v kiro-cli >/dev/null 2>&1; then
+      HARNESS="$(command -v kiro-cli)"
+    fi
+    ;;
+  copilot)
+    if command -v copilot >/dev/null 2>&1; then
+      HARNESS="$(command -v copilot)"
+    fi
+    ;;
+  shell)
+    HARNESS="/bin/bash"
+    HARNESS_ARGS=(--norc "${HARNESS_ARGS[@]}")
+    ;;
+esac
+
+CMD=(cordon)
+if [[ "$JSON_FLAG" -eq 1 || "$DRY_RUN" -eq 1 ]]; then
+  CMD+=(--json)
+fi
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  CMD+=(inspect-cmd)
+else
+  CMD+=(run)
+fi
+
+CMD+=(-f "$CONFIG" -w "$WORKSPACE")
+if [[ -n "$PROFILE" ]]; then
+  CMD+=(-p "$PROFILE")
+fi
+if [[ "$HOST_NET" -eq 1 && "$DRY_RUN" -eq 0 ]]; then
+  CMD+=(--host-net)
+fi
+
+for m in "${MOUNTS[@]}"; do
+  CMD+=(-v "$m")
+done
+
+CMD+=(-- "$HARNESS" "${HARNESS_ARGS[@]}")
+exec "${CMD[@]}"

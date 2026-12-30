@@ -7,6 +7,9 @@ import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_af.dart';
 import 'app_localizations_en.dart';
+import 'app_localizations_es.dart';
+import 'app_localizations_ve.dart';
+import 'app_localizations_xh.dart';
 import 'app_localizations_zu.dart';
 
 // ignore_for_file: type=lint
@@ -97,6 +100,9 @@ abstract class AppLocalizations {
   static const List<Locale> supportedLocales = <Locale>[
     Locale('af'),
     Locale('en'),
+    Locale('es'),
+    Locale('ve'),
+    Locale('xh'),
     Locale('zu'),
   ];
 
@@ -562,6 +568,114 @@ abstract class AppLocalizations {
   /// **'{plane} | {severity} | {verdict}'**
   String eventMeta(String plane, String severity, String verdict);
 
+  /// No description provided for @navSandboxes.
+  ///
+  /// In en, this message translates to:
+  /// **'Sandboxes'**
+  String get navSandboxes;
+
+  /// No description provided for @navJobs.
+  ///
+  /// In en, this message translates to:
+  /// **'Jobs'**
+  String get navJobs;
+
+  /// No description provided for @navMicroVM.
+  ///
+  /// In en, this message translates to:
+  /// **'MicroVM'**
+  String get navMicroVM;
+
+  /// No description provided for @sandboxesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sandboxes'**
+  String get sandboxesTitle;
+
+  /// No description provided for @sandboxesNewTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'New Sandbox'**
+  String get sandboxesNewTooltip;
+
+  /// No description provided for @sandboxesRefreshTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh Sandboxes'**
+  String get sandboxesRefreshTooltip;
+
+  /// No description provided for @jobsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Jobs'**
+  String get jobsTitle;
+
+  /// No description provided for @jobsRefreshTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh Jobs'**
+  String get jobsRefreshTooltip;
+
+  /// No description provided for @microvmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'MicroVM'**
+  String get microvmTitle;
+
+  /// No description provided for @microvmRefreshTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh MicroVM'**
+  String get microvmRefreshTooltip;
+
+  /// No description provided for @microvmImagesTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Images'**
+  String get microvmImagesTab;
+
+  /// No description provided for @microvmSnapshotsTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Snapshots'**
+  String get microvmSnapshotsTab;
+
+  /// No description provided for @toolbarRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get toolbarRefresh;
+
+  /// No description provided for @snapshotsCreateTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Create Snapshot'**
+  String get snapshotsCreateTitle;
+
+  /// No description provided for @snapshotsNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Snapshot Name'**
+  String get snapshotsNameLabel;
+
+  /// No description provided for @snapshotsCreateButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get snapshotsCreateButton;
+
+  /// No description provided for @creating.
+  ///
+  /// In en, this message translates to:
+  /// **'Creating...'**
+  String get creating;
+
+  /// No description provided for @snapshotsOutputName.
+  ///
+  /// In en, this message translates to:
+  /// **'Snapshot Name'**
+  String get snapshotsOutputName;
+
   /// No description provided for @attributionFooter.
   ///
   /// In en, this message translates to:
@@ -579,8 +693,14 @@ class _AppLocalizationsDelegate
   }
 
   @override
-  bool isSupported(Locale locale) =>
-      <String>['af', 'en', 'zu'].contains(locale.languageCode);
+  bool isSupported(Locale locale) => <String>[
+    'af',
+    'en',
+    'es',
+    've',
+    'xh',
+    'zu',
+  ].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
@@ -593,6 +713,12 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
       return AppLocalizationsAf();
     case 'en':
       return AppLocalizationsEn();
+    case 'es':
+      return AppLocalizationsEs();
+    case 've':
+      return AppLocalizationsVe();
+    case 'xh':
+      return AppLocalizationsXh();
     case 'zu':
       return AppLocalizationsZu();
   }

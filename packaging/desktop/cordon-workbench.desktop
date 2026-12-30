@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Cordon Sandbox Workbench
+GenericName=Sandbox Operations Console
+Comment=Manage Cordon sandboxes, MicroVMs, jobs, snapshots, and policy telemetry
+Exec=cordon-gpui-client
+Icon=cordon
+Terminal=false
+Categories=Development;Security;System;
+Keywords=cordon;sandbox;microvm;security;
+StartupNotify=true

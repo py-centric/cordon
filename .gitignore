@@ -48,3 +48,32 @@ tea.db-wal
 .env.local
 *.key
 *.pem
+
+gpui_client/target/
+
+# Secrets & environment files
+.env.*
+config/secrets.env
+*.p12
+*.keystore
+
+# AI agent local scratch & specs
+agent.md
+.agent/
+.agents/*
+!.agents/skills/
+.claude/
+.cursor/
+.specify/
+.speckit/
+
+Thumbs.db
+desktop.ini
+# Packaging build artifacts (PyCentric pc package)
+dist/*.AppImage
+dist/*.flatpak
+dist/AppDir/
+dist/flatpak-build/
+dist/flatpak-repo/
+dist/bin/
+dist/android/

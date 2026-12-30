@@ -1,0 +1,84 @@
+#!/usr/bin/env -S cordon run -f
+# Universal Coding Harness Cordon Sandbox (opencode, pi, kiro-cli, copilot, aider, codex, claude)
+# Governed by ADR-L0-SEC-02 & CH-01..CH-08 Security Invariants
+#
+# Dynamic folder mounting examples:
+#   cordon run -f configs/coding-harness.cordon.toml -w /path/to/repo -- opencode --standalone run "..."
+#   cordon run -f configs/coding-harness.cordon.toml -w /path/to/repo -v /path/to/docs:ro -v /path/to/shared:rw -- pi --version
+#   cordon-harness -w /path/to/repo -m /path/to/docs:ro -m /path/to/out:rw -- opencode --version
+
+[sandbox]
+name = "coding-harness"
+base_profile = "ai-agent"
+description = "Universal 5-gate sandbox for opencode, pi (Nix), kiro-cli, copilot, and coding agents with dynamic folder mounting, RO .git protection, and L7 DLP."
+workspace = "."
+protect_git_dir = true
+enable_build_scratch = true
+
+[groups]
+command_groups = ["coreutils", "shell-builtins", "search-tools", "vcs-git"]
+allowed_binaries = ["bat", "rg", "fd", "jq", "uv", "python3", "cargo", "rustc", "node", "npm", "opencode", "pi", "kiro-cli", "copilot"]
+directory_groups = ["xdg-config", "agent-state"]
+
+[mounts]
+ro = [
+  "/nix/store",
+  "~/.nix-profile",
+  "~/.local/bin",
+  "~/.cargo/bin",
+  "~/.rustup",
+  "~/.gemini/config/skills"
+]
+rw = [
+  "~/.config/opencode",
+  "~/.local/share/opencode",
+  "~/.cache/opencode",
+  "~/.pi",
+  "~/.kiro",
+  "~/.config/github-copilot",
+  "~/.cache/copilot",
+  "~/.local/state/pycentric"
+]
+
+[network]
+allowed_domains = [
+  "integrate.api.nvidia.com",
+  "openrouter.ai",
+  "opencode.ai",
+  "api.opencode.ai",
+  "api.deepinfra.com",
+  "dashscope-intl.aliyuncs.com",
+  "api.anthropic.com",
+  "api.openai.com",
+  "generativelanguage.googleapis.com",
+  "api.github.com",
+  "github.com",
+  "crates.io",
+  "static.crates.io",
+  "pypi.org",
+  "files.pythonhosted.org",
+  "registry.npmjs.org",
+  "pub.dev"
+]
+post_allowed_hosts = [
+  "integrate.api.nvidia.com",
+  "openrouter.ai",
+  "opencode.ai",
+  "api.opencode.ai",
+  "api.deepinfra.com",
+  "dashscope-intl.aliyuncs.com",
+  "api.anthropic.com",
+  "api.openai.com",
+  "generativelanguage.googleapis.com",
+  "api.github.com"
+]
+
+[env]
+CORDON_HARNESS_SANDBOX = "1"
+OPENCODE_SANDBOX = "cordon"
+PI_SANDBOX = "cordon"
+NO_PROXY = "localhost,127.0.0.1,::1"
+TERM = "xterm-256color"
+
+[command]
+entrypoint = ["opencode"]

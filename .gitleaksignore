@@ -1,0 +1,25 @@
+# gitleaks ignore rules for verified test fixtures
+# These are intentionally placed test vectors in test code and golden corpora
+# Generated fingerprints from gitleaks detect --report-format json
+
+# L7 secret scanner test fixtures - verified non-secret test vectors
+1ddd40299a2aa796f76e0056c790180cbca011a7:src/l7_policy.rs:generic-api-key:588
+1ddd40299a2aa796f76e0056c790180cbca011a7:src/l7_policy.rs:generic-api-key:632
+1ddd40299a2aa796f76e0056c790180cbca011a7:src/l7_policy.rs:jwt:644
+80e8039ec849399b96c578014562d682120b2a1e:src/l7_policy/tests.rs:generic-api-key:106
+80e8039ec849399b96c578014562d682120b2a1e:src/l7_policy/tests.rs:generic-api-key:260
+80e8039ec849399b96c578014562d682120b2a1e:src/l7_policy/tests.rs:generic-api-key:74
+80e8039ec849399b96c578014562d682120b2a1e:src/l7_policy/tests.rs:jwt:118
+80e8039ec849399b96c578014562d682120b2a1e:src/l7_proxy.rs:generic-api-key:286
+6d144fd85c8985f11c81f756268953a510f05772:src/l7_proxy/tests.rs:generic-api-key:112
+
+# Golden L7 corpus test fixtures - verified non-secret test vectors
+1ddd40299a2aa796f76e0056c790180cbca011a7:tests/golden/l7_corpus.json:generic-api-key:156
+1ddd40299a2aa796f76e0056c790180cbca011a7:tests/golden/l7_corpus.json:generic-api-key:304
+1ddd40299a2aa796f76e0056c790180cbca011a7:tests/golden/l7_corpus.json:jwt:170
+
+# Python test fixtures - verified non-secret test vectors
+1ddd40299a2aa796f76e0056c790180cbca011a7:tests/test_cordon.py:generic-api-key:396
+
+# Historical test fixtures - verified non-secret test vectors (files removed but commits remain in history)
+8a11066bf2292abbc6ea9eb21a4ea3eefe4fca0f:tests/secret_scan_regression.rs:jwt:31

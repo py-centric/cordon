@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${1:-}" == "remove" || "${1:-}" == "purge" ]]; then
+    if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+        systemctl stop cordon-l7.service 2>/dev/null || true
+        systemctl stop cordon-control-plane.service 2>/dev/null || true
+        systemctl stop cordon-netns.service 2>/dev/null || true
+        systemctl disable cordon-l7.service 2>/dev/null || true
+        systemctl disable cordon-control-plane.service 2>/dev/null || true
+        systemctl disable cordon-netns.service 2>/dev/null || true
+    fi
+    if [[ -x /usr/lib/cordon/setup-sandbox-net.sh ]]; then
+        /usr/lib/cordon/setup-sandbox-net.sh down 2>/dev/null || true
+    fi
+fi
+
+exit 0

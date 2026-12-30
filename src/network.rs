@@ -1,6 +1,6 @@
 //! Linux Network Namespace (`ip netns`), `veth`, and `iptables` compiler for Cordon.
 
-use crate::domain::CordonProfile;
+use crate::domain::{CordonProfile, TapSlot};
 use crate::ports::NetnsCompilerPort;
 
 /// Generates idempotent shell commands to provision the isolated network namespace,
@@ -25,7 +25,9 @@ pub fn generate_network_setup_commands(profile: &CordonProfile) -> Vec<String> {
         format!("ip netns exec {ns} sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null"),
         format!("ip netns exec {ns} sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null"),
         "sysctl -w net.ipv4.ip_forward=1 >/dev/null".to_owned(),
-        "sysctl -w net.ipv4.conf.veth-host.route_localnet=1 >/dev/null".to_owned(),
+        // Host loopback must stay unreachable from the sandbox. REDIRECT/DNAT target the
+        // host-local veth address, so route_localnet is not required.
+        "sysctl -w net.ipv4.conf.veth-host.route_localnet=0 >/dev/null 2>&1 || true".to_owned(),
         // Transparent HTTP/HTTPS redirection to mitmproxy (FR-4.2)
         format!(
             "iptables -t nat -C PREROUTING -i veth-host -p tcp -m multiport --dports 80,443 -j REDIRECT --to-ports {port} 2>/dev/null || iptables -t nat -A PREROUTING -i veth-host -p tcp -m multiport --dports 80,443 -j REDIRECT --to-ports {port}"
@@ -72,6 +74,71 @@ pub fn generate_network_setup_commands(profile: &CordonProfile) -> Vec<String> {
             .to_owned(),
     );
 
+    // Host INPUT boundary: the sandbox may reach only the L7 port and the host resolver.
+    // Without this, host-local services remain reachable even though FORWARD is closed.
+    for rule in [
+        "iptables -C INPUT -i veth-host -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || iptables -A INPUT -i veth-host -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT".to_owned(),
+        format!("iptables -C INPUT -i veth-host -p tcp --dport {port} -j ACCEPT 2>/dev/null || iptables -A INPUT -i veth-host -p tcp --dport {port} -j ACCEPT"),
+        "iptables -C INPUT -i veth-host -p udp --dport 53 -j ACCEPT 2>/dev/null || iptables -A INPUT -i veth-host -p udp --dport 53 -j ACCEPT".to_owned(),
+        "iptables -C INPUT -i veth-host -p tcp --dport 53 -j ACCEPT 2>/dev/null || iptables -A INPUT -i veth-host -p tcp --dport 53 -j ACCEPT".to_owned(),
+        "iptables -C INPUT -i veth-host -j DROP 2>/dev/null || iptables -A INPUT -i veth-host -j DROP".to_owned(),
+        "ip6tables -C INPUT -i veth-host -j DROP 2>/dev/null || ip6tables -A INPUT -i veth-host -j DROP".to_owned(),
+    ] {
+        cmds.push(rule);
+    }
+
+    cmds
+}
+
+/// Generates idempotent commands provisioning the Gate 3.5 MicroVM tap pool inside the profile's
+/// network namespace: persistent user-owned `tcvm<n>` taps (opened by the VMM without
+/// `CAP_NET_ADMIN`), one `/30` per slot in `10.200.255.0/24`, MASQUERADE to the sandbox veth so the
+/// host Gate 4/5 rules apply unchanged, and fail-closed FORWARD/INPUT rules (no guest-to-guest or
+/// guest-to-netns traffic).
+pub fn generate_microvm_tap_commands(
+    profile: &CordonProfile,
+    pool_size: u8,
+    owner_uid: u32,
+) -> Vec<String> {
+    let ns = &profile.netns_name;
+    let supernet = TapSlot::SUPERNET;
+    let mut cmds = Vec::new();
+    for index in 0..pool_size.min(TapSlot::MAX_POOL) {
+        let Ok(slot) = TapSlot::new(index) else {
+            continue;
+        };
+        let dev = slot.device();
+        cmds.push(format!(
+            "ip netns exec {ns} ip tuntap add dev {dev} mode tap user {owner_uid} 2>/dev/null || true"
+        ));
+        cmds.push(format!(
+            "ip netns exec {ns} ip addr replace {}/30 dev {dev}",
+            slot.gateway()
+        ));
+        cmds.push(format!("ip netns exec {ns} ip link set {dev} up"));
+    }
+    cmds.push(format!(
+        "ip netns exec {ns} sysctl -w net.ipv4.ip_forward=1 >/dev/null"
+    ));
+    let rules = [
+        format!("-t nat POSTROUTING -s {supernet} -o veth-agent -j MASQUERADE"),
+        "FORWARD -i tcvm+ -o veth-agent -j ACCEPT".to_owned(),
+        "FORWARD -i veth-agent -o tcvm+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+            .to_owned(),
+        "FORWARD -j DROP".to_owned(),
+        "INPUT -i tcvm+ -j DROP".to_owned(),
+    ];
+    for rule in rules {
+        let (table, chain_rule) = rule
+            .strip_prefix("-t nat ")
+            .map_or(("", rule.as_str()), |r| ("-t nat ", r));
+        cmds.push(format!(
+            "ip netns exec {ns} iptables {table}-C {chain_rule} 2>/dev/null || ip netns exec {ns} iptables {table}-A {chain_rule}"
+        ));
+    }
+    cmds.push(format!(
+        "ip netns exec {ns} ip6tables -C FORWARD -j DROP 2>/dev/null || ip netns exec {ns} ip6tables -A FORWARD -j DROP"
+    ));
     cmds
 }
 
@@ -111,6 +178,42 @@ pub fn build_tshark_command(_profile: &CordonProfile, pcap_dir: &str) -> Vec<Str
         "files:10".to_owned(),
         "-w".to_owned(),
         format!("{pcap_dir}/cordon-veth-host.pcapng"),
+    ]
+}
+
+/// Builds shell commands writing the effective L7 [`crate::l7_policy::PolicyConfig`] to a
+/// root-owned runtime JSON file (`0644 root:root`) with single-quote shell escaping.
+pub fn build_policy_file_commands(
+    policy: &crate::l7_policy::PolicyConfig,
+    policy_path: &str,
+) -> Vec<String> {
+    let payload = serde_json::to_string_pretty(&policy.clone().normalized()).unwrap_or_default();
+    let escaped = payload.replace('\'', "'\\''");
+    let dir = policy_path
+        .rsplit_once('/')
+        .map_or(
+            "/run/cordon",
+            |(parent, _)| {
+                if parent.is_empty() { "/" } else { parent }
+            },
+        );
+    vec![
+        format!("install -d -m 0755 {dir}"),
+        format!("printf '%s\\n' '{escaped}' > {policy_path}"),
+        format!("chmod 0644 {policy_path}"),
+        format!("chown root:root {policy_path}"),
+    ]
+}
+
+/// Builds the native Rust `cordon l7-proxy` invocation command for Gate 4 (`cordon-l7.service`).
+pub fn build_l7_proxy_command(profile: &CordonProfile, policy_path: &str) -> Vec<String> {
+    vec![
+        "/usr/bin/cordon".to_owned(),
+        "l7-proxy".to_owned(),
+        "--listen".to_owned(),
+        format!("{}:{}", profile.host_veth_ip, profile.mitm_port),
+        "--policy-file".to_owned(),
+        policy_path.to_owned(),
     ]
 }
 
@@ -170,5 +273,58 @@ mod tests {
             joined.matches(&expected).count() >= 2,
             "udp and tcp DNS DNAT"
         );
+    }
+
+    #[test]
+    fn microvm_tap_pool_is_isolated_and_masqueraded_inside_the_netns() {
+        let Ok(profile) = get_profile("untrusted-code") else {
+            panic!("profile missing");
+        };
+        let cmds = generate_microvm_tap_commands(&profile, 2, 1000);
+        let joined = cmds.join("\n");
+        let ns = &profile.netns_name;
+        assert!(joined.contains(&format!(
+            "ip netns exec {ns} ip tuntap add dev tcvm0 mode tap user 1000"
+        )));
+        assert!(joined.contains("ip addr replace 10.200.255.5/30 dev tcvm1"));
+        assert!(!joined.contains("tcvm2"));
+        assert!(
+            joined.contains("-t nat -A POSTROUTING -s 10.200.255.0/24 -o veth-agent -j MASQUERADE")
+        );
+        assert!(joined.contains("iptables -A FORWARD -j DROP"));
+        assert!(joined.contains("iptables -A INPUT -i tcvm+ -j DROP"));
+        assert!(joined.contains("ip6tables -A FORWARD -j DROP"));
+        assert!(
+            !joined.contains(&profile.subnet_cidr),
+            "tap pool must not reuse the veth subnet"
+        );
+        assert_eq!(
+            generate_microvm_tap_commands(&profile, 200, 0)
+                .iter()
+                .filter(|c| c.contains("tuntap add"))
+                .count(),
+            16
+        );
+    }
+
+    #[test]
+    fn mitm_tshark_policy_and_l7_proxy_commands_are_well_formed() {
+        let profile =
+            crate::profiles::get_profile("ai-agent").unwrap_or_else(|e| panic!("profile: {e}"));
+        let mitm_dump = build_mitmproxy_command(&profile, "/etc/cordon/addon.py", false);
+        assert_eq!(mitm_dump[0], "mitmdump");
+        let mitm_web = build_mitmproxy_command(&profile, "/etc/cordon/addon.py", true);
+        assert_eq!(mitm_web[0], "mitmweb");
+
+        let tshark = build_tshark_command(&profile, "/var/log/cordon");
+        assert!(tshark.contains(&"/var/log/cordon/cordon-veth-host.pcapng".to_owned()));
+
+        let policy = crate::l7_policy::PolicyConfig::default();
+        let policy_cmds = build_policy_file_commands(&policy, "/run/cordon/policy.json");
+        assert_eq!(policy_cmds.len(), 4);
+        assert!(policy_cmds[0].contains("install -d -m 0755 /run/cordon"));
+
+        let l7_cmd = build_l7_proxy_command(&profile, "/run/cordon/policy.json");
+        assert_eq!(l7_cmd[1], "l7-proxy");
     }
 }

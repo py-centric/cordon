@@ -278,6 +278,60 @@ class AppLocalizationsZu extends AppLocalizations {
   }
 
   @override
+  String get navSandboxes => 'Ama-Sandbox';
+
+  @override
+  String get navJobs => 'Imisebenzi';
+
+  @override
+  String get navMicroVM => 'I-MicroVM';
+
+  @override
+  String get sandboxesTitle => 'Ama-Sandbox';
+
+  @override
+  String get sandboxesNewTooltip => 'I-Sandbox Entsha';
+
+  @override
+  String get sandboxesRefreshTooltip => 'Vuselela Ama-Sandbox';
+
+  @override
+  String get jobsTitle => 'Imisebenzi';
+
+  @override
+  String get jobsRefreshTooltip => 'Vuselela Imisebenzi';
+
+  @override
+  String get microvmTitle => 'I-MicroVM';
+
+  @override
+  String get microvmRefreshTooltip => 'Vuselela I-MicroVM';
+
+  @override
+  String get microvmImagesTab => 'Izithombe';
+
+  @override
+  String get microvmSnapshotsTab => 'Izithombe Ezisheshayo';
+
+  @override
+  String get toolbarRefresh => 'Vuselela';
+
+  @override
+  String get snapshotsCreateTitle => 'Dala Isithombe Esisheshayo';
+
+  @override
+  String get snapshotsNameLabel => 'Igama Lesithombe';
+
+  @override
+  String get snapshotsCreateButton => 'Dala';
+
+  @override
+  String get creating => 'Iyadala...';
+
+  @override
+  String get snapshotsOutputName => 'Igama Lesithombe';
+
+  @override
   String get attributionFooter =>
       'Developed by PyCentric | Cordon Layer 0 Security Engine (ADR-L0-SEC-02) | AGPL-3.0-only | Source: https://github.com/pycentric/cordon';
 }

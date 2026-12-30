@@ -15,6 +15,8 @@ modules:
       - install -Dm755 target/release/cordon /app/bin/cordon
       - install -Dm755 deploy/bin/agent-sandbox /app/bin/agent-sandbox
       - install -Dm755 deploy/bin/agent-shell /app/bin/agent-shell
+      - install -Dm644 docs/man/cordon.1 /app/share/man/man1/cordon.1
+      - install -Dm644 docs/tldr/*.md /app/share/tldr/pages/common/
     sources:
       - type: dir
         path: ../..

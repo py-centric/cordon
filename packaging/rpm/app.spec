@@ -19,9 +19,13 @@ mkdir -p %{buildroot}%{_unitdir}
 mkdir -p %{buildroot}%{_datadir}/bash-completion/completions
 mkdir -p %{buildroot}%{_datadir}/zsh/site-functions
 mkdir -p %{buildroot}%{_datadir}/fish/vendor_completions.d
+mkdir -p %{buildroot}%{_mandir}/man1
+mkdir -p %{buildroot}%{_datadir}/tldr/pages/common
+mkdir -p %{buildroot}%{_datadir}/tealdeer/pages
 install -m 0755 target/release/cordon %{buildroot}%{_bindir}/cordon
-install -m 0755 deploy/bin/agent-sandbox %{buildroot}%{_bindir}/agent-sandbox
-install -m 0755 deploy/bin/agent-shell %{buildroot}%{_bindir}/agent-shell
+mkdir -p %{buildroot}%{_prefix}/local/bin
+install -m 0755 deploy/bin/agent-sandbox %{buildroot}%{_prefix}/local/bin/agent-sandbox
+install -m 0755 deploy/bin/agent-shell %{buildroot}%{_prefix}/local/bin/agent-shell
 install -m 0644 configs/* %{buildroot}%{_sysconfdir}/cordon/configs/
 install -m 0644 packaging/systemd/*.service %{buildroot}%{_unitdir}/
 mkdir -p %{buildroot}%{_sysconfdir}/sudoers.d
@@ -31,6 +35,9 @@ install -m 0444 deploy/bin/cordon.sudoers %{buildroot}%{_prefix}/lib/cordon/cord
 install -m 0644 packaging/completions/cordon.bash %{buildroot}%{_datadir}/bash-completion/completions/cordon
 install -m 0644 packaging/completions/_cordon %{buildroot}%{_datadir}/zsh/site-functions/_cordon
 install -m 0644 packaging/completions/cordon.fish %{buildroot}%{_datadir}/fish/vendor_completions.d/cordon.fish
+install -m 0644 docs/man/cordon.1 %{buildroot}%{_mandir}/man1/cordon.1
+install -m 0644 docs/tldr/*.md %{buildroot}%{_datadir}/tldr/pages/common/
+install -m 0644 docs/tldr/*.md %{buildroot}%{_datadir}/tealdeer/pages/
 
 %pre
 getent group cordon >/dev/null 2>&1 || groupadd --system cordon
@@ -41,8 +48,8 @@ exit 0
 
 %files
 %{_bindir}/cordon
-%{_bindir}/agent-sandbox
-%{_bindir}/agent-shell
+%{_prefix}/local/bin/agent-sandbox
+%{_prefix}/local/bin/agent-shell
 %config(noreplace) %{_sysconfdir}/cordon/configs/*
 %config(noreplace) %{_sysconfdir}/sudoers.d/cordon
 %{_prefix}/lib/cordon/cordon.sudoers
@@ -52,4 +59,7 @@ exit 0
 %{_datadir}/bash-completion/completions/cordon
 %{_datadir}/zsh/site-functions/_cordon
 %{_datadir}/fish/vendor_completions.d/cordon.fish
+%{_mandir}/man1/cordon.1
+%{_datadir}/tldr/pages/common/*.md
+%{_datadir}/tealdeer/pages/*.md
 

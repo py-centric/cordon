@@ -1,0 +1,65 @@
+# Cordon Control Plane E2E contract suite.
+# Start the server before running: cordon serve --host 127.0.0.1 --port 8787
+
+# Test: Cordon Control Plane contract
+Health, metadata, compilation and RFC 7807 error contracts.
+
+## Step 1: Health endpoint
+GET http://127.0.0.1:8787/health
+Expect: 200
+
+## Step 2: Liveness endpoint
+GET http://127.0.0.1:8787/health/liveness
+Expect: 200
+
+## Step 3: Readiness endpoint
+GET http://127.0.0.1:8787/health/readiness
+Expect: 200
+
+## Step 4: Dependency endpoint
+GET http://127.0.0.1:8787/health/dependencies
+Expect: 200
+
+## Step 5: Prometheus metrics
+GET http://127.0.0.1:8787/metrics
+Expect: 200
+
+## Step 6: OpenAPI contract
+GET http://127.0.0.1:8787/openapi.json
+Expect: 200
+
+## Step 7: Control plane metadata
+GET http://127.0.0.1:8787/api/v1/meta
+Expect: 200
+
+## Step 8: Profiles catalog
+GET http://127.0.0.1:8787/api/v1/profiles
+Expect: 200
+
+## Step 9: Single profile
+GET http://127.0.0.1:8787/api/v1/profiles/ai-agent
+Expect: 200
+
+## Step 10: Templates catalog
+GET http://127.0.0.1:8787/api/v1/templates
+Expect: 200
+
+## Step 11: Compile a launch plan
+POST http://127.0.0.1:8787/api/v1/compile
+Header: Content-Type: application/json
+---
+{"profile": "ai-agent", "workspace": ".", "command": ["/bin/true"]}
+---
+Expect: 200
+
+## Step 12: Evaluate an L7 request
+POST http://127.0.0.1:8787/api/v1/evaluate-l7
+Header: Content-Type: application/json
+---
+{"profile": "ai-agent", "url": "https://api.github.com/repos", "method": "GET"}
+---
+Expect: 200
+
+## Step 13: Unknown profile returns RFC 7807 404
+GET http://127.0.0.1:8787/api/v1/profiles/does-not-exist
+Expect: 404
